@@ -15,5 +15,6 @@
 /bench/helpers/bin/
 __pycache__/
 
-# Live bundle (bench/make-live-bundle)
+# Live bundle (bench/make-live-bundle). dist/xtrp-live.tar.gz itself is
+# force-added for now: the target VMs can only get files through git.
 /dist/

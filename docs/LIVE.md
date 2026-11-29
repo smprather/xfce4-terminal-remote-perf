@@ -23,10 +23,14 @@ terminal's blinking cursor was probably repainting between keystrokes, which
 can make the numbers look better than they are. Turn cursor blinking off in
 that terminal's preferences and run it again.
 
-## Setup (once per VM)
+## Setup (once per VM, and again after each `git pull`)
+
+The bundle is committed at `dist/xtrp-live.tar.gz` in a clone of this
+repository. Unpack it outside the clone:
 
 ```sh
-mkdir -p ~/xtrp && tar -C ~/xtrp -xzf xtrp-live.tar.gz
+rm -rf ~/xtrp/xtrp-live && mkdir -p ~/xtrp
+tar -C ~/xtrp -xzf <clone>/dist/xtrp-live.tar.gz
 cd ~/xtrp/xtrp-live
 ```
 
@@ -54,8 +58,9 @@ under each of TigerVNC, NoMachine, and ETX.
 
 ## T2: the terminal runs on a farm node (B), displaying on A
 
-The terminal runs on B with `DISPLAY=A:n`. Unpack the bundle on B as well
-(same Setup steps).
+The terminal runs on B with `DISPLAY=A:n`. B needs the unpacked bundle too:
+if B shares your home directory with A, `~/xtrp/xtrp-live` is already
+there; otherwise repeat the Setup steps on B.
 
 1. On B, so the link itself is measured (round-trip time from B to A's X
    server, and how long a terminal takes to open over it):
