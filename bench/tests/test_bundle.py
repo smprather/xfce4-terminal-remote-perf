@@ -66,6 +66,10 @@ class BundleTest(XvfbFixture):
         self.assertEqual(r.returncode, 0, r.stderr.decode()[-1000:])
         with tarfile.open(out + ".tar.gz") as tar:
             self.assertEqual(len(tar.getnames()), 1)
+        # Files that came through Windows (scp from a laptop) may lose the executable bit.
+        r = subprocess.run(["sh", LAUNCHER, "pack", "--out-dir", out], env=env, stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr.decode()[-1000:])
 
 
 if __name__ == "__main__":

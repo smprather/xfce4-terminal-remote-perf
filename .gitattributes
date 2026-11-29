@@ -1,0 +1,4 @@
+# The live launcher is a shell script that may be checked out on Windows and copied to a Linux host:
+# keep its line endings Unix even with core.autocrlf.
+dist/xtrp-live text eol=lf
+dist/*.tar.gz binary

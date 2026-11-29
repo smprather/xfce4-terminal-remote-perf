@@ -5,6 +5,21 @@ Python 3 (EL8's `platform-python` is enough). Everything comes from a clone of
 this repository; `git pull` updates it, and the command unpacks the new version
 by itself.
 
+## Hosts without git
+
+Only two files are needed, side by side in one directory: `dist/xtrp-live`
+and `dist/xtrp-live.tar.gz`. Copy both from a clone (or download both from
+GitHub) and run the launcher with `sh`, which works even if the copy lost the
+executable bit:
+
+```sh
+sh <dir>/xtrp-live
+```
+
+Wherever this document says `<clone>/dist/xtrp-live`, use `sh <dir>/xtrp-live`.
+To test an xfce4-terminal that is not on your PATH, set `XTRP_TERMINAL` (see
+below).
+
 ## T1: the terminal runs on the remote-desktop VM
 
 In a terminal inside your desktop session (TigerVNC, NoMachine, or ETX):
