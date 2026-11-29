@@ -3,6 +3,7 @@
 # ~/.cache/xtrp-live whenever it has changed (after a git pull), then runs it:
 #   dist/xtrp-live            T1: every test, terminal on this desktop
 #   dist/xtrp-live t2         T2: the same with the terminal on a farm node (bsub)
+#   dist/xtrp-live pack       rebuild ~/xtrp-results.tar.gz (every run also refreshes it)
 #   dist/xtrp-live --label X  T1 with a label of your choosing (any options of `live auto`)
 #   dist/xtrp-live diag       any other xtrp command, as before
 set -eu
@@ -21,5 +22,6 @@ fi
 case "${1:-}" in
     "" | -*) set -- live auto "$@" ;;
     t2) shift; set -- live t2 "$@" ;;
+    pack) shift; set -- live pack "$@" ;;
 esac
 exec "$dest/xtrp-live/run" "$@"

@@ -1,6 +1,8 @@
 import json
 import os
+import shutil
 import stat
+import tarfile
 import tempfile
 import unittest
 from unittest import mock
@@ -198,6 +200,39 @@ class LiveAutoTest(XvfbFixture):
         out = "Job <7> is submitted.\n<<Waiting for dispatch ...>>\n" + live.render(doc) + "\n"
         self.assertEqual(live.extract_paste(out), doc)
         self.assertIsNone(live.extract_paste("Job <7> is submitted.\nno paste here\n"))
+
+
+
+class PackTest(unittest.TestCase):
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="xtrp-results-")
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.addCleanup(lambda: os.path.exists(self.dir + ".tar.gz") and os.remove(self.dir + ".tar.gz"))
+
+    def test_pack_puts_every_saved_result_in_one_archive_without_owner_names(self):
+        for name in ("20261130-1-T1-MATE-TigerVNC.json", "20261130-2-T2-MATE-TigerVNC.json"):
+            with open(os.path.join(self.dir, name), "w") as f:
+                f.write('{"xtrp":1}\n')
+        os.makedirs(os.path.join(self.dir, "farm-side"))       # the node's own copy of a T2 result
+        with open(os.path.join(self.dir, "farm-side", "dup.json"), "w") as f:
+            f.write('{"xtrp":1}\n')
+        with open(os.path.join(self.dir, "notes.txt"), "w") as f:
+            f.write("not a result\n")
+        path, n, size = live.pack_results(self.dir)
+        self.assertEqual(path, self.dir + ".tar.gz")
+        self.assertEqual((n, size), (2, os.path.getsize(path)))
+        with tarfile.open(path) as tar:
+            members = tar.getmembers()
+        self.assertEqual(sorted(m.name for m in members),
+                         ["xtrp-results/20261130-1-T1-MATE-TigerVNC.json",
+                          "xtrp-results/20261130-2-T2-MATE-TigerVNC.json"])
+        for m in members:
+            self.assertEqual((m.uname, m.gname, m.uid, m.gid), ("", "", 0, 0))
+
+    def test_pack_with_no_results_makes_no_archive(self):
+        self.assertEqual(live.pack_results(self.dir), (None, 0, 0))
+        self.assertFalse(os.path.exists(self.dir + ".tar.gz"))
 
 
 if __name__ == "__main__":

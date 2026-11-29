@@ -337,6 +337,35 @@ def _save(summary, out_dir):
     return text, path
 
 
+def pack_results(out_dir=None):
+    """Every saved result (out_dir/*.json, not the farm node's own copies) in one archive next to
+    out_dir, e.g. ~/xtrp-results.tar.gz, for sending back as a single file. No owner names inside.
+    Returns (archive path, number of results, archive bytes), or (None, 0, 0) if there are none."""
+    import tarfile
+    out_dir = os.path.abspath(out_dir or DEFAULT_OUT_DIR)
+    try:
+        names = sorted(n for n in os.listdir(out_dir)
+                       if n.endswith(".json") and os.path.isfile(os.path.join(out_dir, n)))
+    except OSError:
+        names = []
+    if not names:
+        return None, 0, 0
+
+    def anonymous(info):
+        info.uid = info.gid = 0
+        info.uname = info.gname = ""
+        info.mode = 0o644
+        return info
+
+    path = out_dir + ".tar.gz"
+    tmp = path + ".tmp"
+    with tarfile.open(tmp, "w:gz") as tar:
+        for n in names:
+            tar.add(os.path.join(out_dir, n), arcname="xtrp-results/" + n, filter=anonymous)
+    os.rename(tmp, path)
+    return path, len(names), os.path.getsize(path)
+
+
 class _LiveServer(object):
     """What runner.run_one needs of an X server: its display and (when local) its pid."""
 

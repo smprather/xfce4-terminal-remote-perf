@@ -58,6 +58,14 @@ class BundleTest(XvfbFixture):
         self.assertNotIn("err", d["w"]["shell-echo"], d)
         self.assertGreater(d["w"]["bulk-ascii"]["mbs"], 0)
         self.assertTrue(os.listdir(os.path.join(cache, "xtrp-live")))
+        out = os.path.join(self.tmp, "out")
+        self.assertTrue(os.path.exists(out + ".tar.gz"))             # refreshed after every run
+        os.remove(out + ".tar.gz")
+        r = subprocess.run([LAUNCHER, "pack", "--out-dir", out], env=env, stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr.decode()[-1000:])
+        with tarfile.open(out + ".tar.gz") as tar:
+            self.assertEqual(len(tar.getnames()), 1)
 
 
 if __name__ == "__main__":

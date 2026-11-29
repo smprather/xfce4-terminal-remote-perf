@@ -130,8 +130,27 @@ def _cmd_live_auto(args):
     errs = sorted(w for w, s in summary.get("w", {}).items() if "err" in s)
     if errs:
         say("note: %d test(s) failed (%s); their error is in the results" % (len(errs), ", ".join(errs)))
-    say("Saved to %s (%d bytes). Paste that file's contents back." % (path, len(text.encode("utf-8"))))
+    say("Saved to %s (%d bytes)." % (path, len(text.encode("utf-8"))))
+    _say_pack(live.pack_results(args.out_dir), say)
     return 0
+
+
+def _say_pack(packed, say):
+    archive, n, size = packed
+    if archive is None:
+        say("no results to pack")
+        return False
+    say("All %d result%s so far, in one file to send back: %s (%d bytes)"
+        % (n, "" if n == 1 else "s", archive, size))
+    if size > 15000:
+        say("note: that is large for a paste; delete runs you do not want sent, then run: dist/xtrp-live pack")
+    return True
+
+
+def _cmd_live_pack(args):
+    from xtrp import live
+    ok = _say_pack(live.pack_results(args.out_dir), lambda msg: (sys.stderr.write(msg + "\n"), sys.stderr.flush()))
+    return 0 if ok else 1
 
 
 def _cmd_live(args):
@@ -242,6 +261,9 @@ def main(argv=None):
         q.add_argument("--now", action="store_true", help="skip the 5 s countdown")
         q.add_argument("--bytes", type=int, help=argparse.SUPPRESS)
         q.set_defaults(func=_cmd_live_auto)
+    q = live_sub.add_parser("pack", help="put every saved result into one .tar.gz to send back")
+    q.add_argument("--out-dir", default=DEFAULT_OUT_DIR)
+    q.set_defaults(func=_cmd_live_pack)
     q = live_sub.add_parser("watch", help="damage and X server CPU while you drive a window")
     q.add_argument("--window", type=lambda v: int(v, 0), required=True)
     q.add_argument("--seconds", type=int, default=30)

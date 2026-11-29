@@ -64,11 +64,15 @@ on your PATH (for T2, that is what `XTRP_FARM_TERMINAL` sets on the node).
 
 ## What to send back
 
-At the end it prints the results and saves them to
-`~/xtrp-results/<time>-<label>.json`, about 2-3 KB. Paste that file's
-contents back; the label is inside. Host names, user names, IP addresses, and
-site paths are replaced with `<host>`, `<user>`, `<ip>`, and `<path>`, but
-read it before pasting anywhere.
+Each run saves its results to `~/xtrp-results/<time>-<label>.json` (about
+2-3 KB, label inside) and then refreshes `~/xtrp-results.tar.gz`, one archive
+of every result saved so far (all seven scenarios come to roughly 5 KB). Send
+that one file back. To leave a run out (a wrong label, an aborted run), delete
+its `.json` and rebuild the archive with `<clone>/dist/xtrp-live pack`.
+
+Host names, user names, IP addresses, and site paths are replaced with
+`<host>`, `<user>`, `<ip>`, and `<path>`, and the archive records no file
+owner, but read the results before sending them anywhere.
 
 ## Other commands
 
