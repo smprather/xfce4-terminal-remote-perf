@@ -1,91 +1,77 @@
 # Running xtrp on a real VM
 
-`xtrp-live.tar.gz` measures xfce4-terminal on a real desktop session, with
-no root and no installs. It needs only the system Python 3 (EL8's
-`platform-python` is enough).
+One command per scenario. It needs no root and no installs, only the system
+Python 3 (EL8's `platform-python` is enough). Everything comes from a clone of
+this repository; `git pull` updates it, and the command unpacks the new version
+by itself.
 
-Everything it prints has already been through `scrub`: host names, user
-names, IP addresses, and site paths come out as `<host>`, `<user>`,
-`<ip>`, and `<path>`. Still, read the output before pasting it anywhere.
+## T1: the terminal runs on the remote-desktop VM
+
+In a terminal inside your desktop session (TigerVNC, NoMachine, or ETX):
+
+```sh
+<clone>/dist/xtrp-live
+```
+
+It first prints the scenario it detected, such as `T1 MATE TigerVNC`. If that
+is wrong, press Ctrl-C during the 5 s countdown and run it again with
+`--label "T1 MATE TigerVNC"`. Then keep your hands off the keyboard and mouse
+for about two minutes.
+
+Please do this in a GNOME Classic session and in a MATE session, under each of
+TigerVNC, NoMachine, and ETX (six runs).
+
+## T2: the terminal runs on a farm node, displaying on the VM
+
+Set these once, for example in your shell startup file:
+
+```sh
+export XTRP_BSUB_ARGS='<your usual bsub options>'   # -I is added unless you give -I or -Is
+export XTRP_FARM_TERMINAL=<path to xfce4-terminal on the farm nodes>
+# export XTRP_T2_DISPLAY=<host>:<n>                 # only if <this host>:<n> is wrong
+```
+
+Then, in a terminal inside the VM's desktop session:
+
+```sh
+<clone>/dist/xtrp-live t2
+```
+
+It submits the measuring side with bsub and waits for it. The farm node must
+see your home directory and the clone at the same paths. The terminal there
+opens its windows on this desktop, so keep your hands off as for T1. One T2 run
+is enough.
 
 ## What it does to your desktop
 
-`live latency` types only `a` and `BackSpace`, in equal numbers, and only
-while the target window has keyboard focus. It checks focus before every
-key. If focus is anywhere else, it stops, prints `refused`, and types
-nothing. It never types Return.
+- Opens a maximised xfce4-terminal window for each test (13 tests, plus 5
+  quick launch-time checks) and closes it again. The windows run test programs
+  (bash with no startup files, tmux on a private socket, nvim, output
+  generators), never your own shell.
+- Types only `a` and BackSpace, only into a window it opened, and only while
+  that window has keyboard focus, which it checks before every key. If focus is
+  elsewhere, that test stops, nothing is typed, and the results say so. It
+  never types Return and never moves the mouse pointer.
+- Those windows use fixed settings (DejaVu Sans Mono 12, no cursor blinking)
+  from a private settings directory, so your own terminal settings are never
+  touched and runs compare with each other. The launch-time checks use your
+  normal settings.
+- If nvim or tmux is not installed, the tests that need it are skipped and
+  listed under `skipped`.
 
-`live startup` opens a new xfce4-terminal window five times, waits for each
-to appear, and closes it again. Nothing is typed into those windows.
-
-If `live latency` prints a note that some keys "painted twice", the
-terminal's blinking cursor was probably repainting between keystrokes, which
-can make the numbers look better than they are. Turn cursor blinking off in
-that terminal's preferences and run it again.
-
-## Setup (once per VM, and again after each `git pull`)
-
-The bundle is committed at `dist/xtrp-live.tar.gz` in a clone of this
-repository. Unpack it outside the clone:
-
-```sh
-rm -rf ~/xtrp/xtrp-live && mkdir -p ~/xtrp
-tar -C ~/xtrp -xzf <clone>/dist/xtrp-live.tar.gz
-cd ~/xtrp/xtrp-live
-```
-
-## T1: the terminal runs on the remote-desktop VM (A)
-
-Run these inside your desktop session (TigerVNC, NoMachine, or ETX), in an
-xfce4-terminal window:
-
-```sh
-./run diag > diag.json
-./run live latency            # measures this terminal; press Enter, then hands off for ~7 s
-./run live startup            # opens and closes a new terminal window 5 times
-```
-
-For damage and X server CPU while you work, find the terminal's window id
-with `echo $WINDOWID`. Then run this from a second terminal while you drive
-the first (scroll in nvim, `cat` a big file, use tmux):
-
-```sh
-./run live watch --window $ID --seconds 30
-```
-
-Please do this once in a GNOME Classic session and once in a MATE session,
-under each of TigerVNC, NoMachine, and ETX.
-
-## T2: the terminal runs on a farm node (B), displaying on A
-
-The terminal runs on B with `DISPLAY=A:n`. B needs the unpacked bundle too:
-if B shares your home directory with A, `~/xtrp/xtrp-live` is already
-there; otherwise repeat the Setup steps on B.
-
-1. On B, so the link itself is measured (round-trip time from B to A's X
-   server, and how long a terminal takes to open over it):
-
-   ```sh
-   DISPLAY=A:n ./run diag > diag-t2-b.json
-   DISPLAY=A:n ./run live startup
-   ```
-
-2. On B: `DISPLAY=A:n xfce4-terminal &`, and run `cat` in it.
-3. On A, in a terminal of that session (xtrp talks to the X server
-   directly there):
-
-   ```sh
-   ./run diag > diag-t2.json
-   ./run live latency --pick     # press Enter, click the B terminal, then click into it again within 5 s
-   ./run live watch --window $ID --seconds 30   # $ID: the "window" value printed by live latency
-   ```
+`XTRP_TERMINAL=<path>` makes it test a different xfce4-terminal than the one
+on your PATH (for T2, that is what `XTRP_FARM_TERMINAL` sets on the node).
 
 ## What to send back
 
-For each setup, paste the following with a one-line label such as
-`T1 MATE TigerVNC`:
+At the end it prints the results and saves them to
+`~/xtrp-results/<time>-<label>.json`, about 2-3 KB. Paste that file's
+contents back; the label is inside. Host names, user names, IP addresses, and
+site paths are replaced with `<host>`, `<user>`, `<ip>`, and `<path>`, but
+read it before pasting anywhere.
 
-- `diag.json` (for T2, both `diag-t2-b.json` from B and `diag-t2.json` from A);
-- the JSON printed by `live latency`, and any note it printed;
-- the JSON printed by `live startup`;
-- the JSON printed by `live watch`.
+## Other commands
+
+`<clone>/dist/xtrp-live diag` and `<clone>/dist/xtrp-live live latency`,
+`live startup`, and `live watch` still work for one-off checks; `--help` on
+any of them lists its options.

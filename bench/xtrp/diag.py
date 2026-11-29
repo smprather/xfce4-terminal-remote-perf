@@ -58,8 +58,9 @@ def _scrub_str(s, extra_terms, hosts, users):
     return s
 
 
-def scrub(obj, extra_terms=()):
-    """A scrubbed deep copy of `obj` (dict keys included)."""
+def scrub(obj, extra_terms=(), keys=True):
+    """A scrubbed deep copy of `obj`; dict keys too unless `keys` is False (for structures whose keys
+    are our own names, which a user or host name must never rewrite)."""
     host = socket.gethostname()
     host_names = {host, host.split(".")[0]}
     user_names = {getpass.getuser(), os.environ.get("USER", ""), os.environ.get("LOGNAME", "")}
@@ -71,7 +72,7 @@ def scrub(obj, extra_terms=()):
         if isinstance(o, str):
             return _scrub_str(o, extra, hosts, users)
         if isinstance(o, dict):
-            return {walk(k): walk(v) for k, v in o.items()}
+            return {(walk(k) if keys else k): walk(v) for k, v in o.items()}
         if isinstance(o, (list, tuple)):
             return [walk(v) for v in o]
         return o
@@ -122,9 +123,9 @@ def _cpu_model():
     return None
 
 
-def collect():
-    """Scrubbed diagnostics for the display in $DISPLAY."""
-    display = os.environ.get("DISPLAY", "")
+def collect(display=None):
+    """Scrubbed diagnostics for `display` (default: $DISPLAY)."""
+    display = os.environ.get("DISPLAY", "") if display is None else display
     try:
         info = xlat.info(display)
     except xlat.XlatError as e:

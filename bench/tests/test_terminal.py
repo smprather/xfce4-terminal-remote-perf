@@ -163,6 +163,19 @@ class TerminalTest(unittest.TestCase):
         finally:
             t.stop()
 
+    def test_starts_without_dbus_run_session(self):
+        # Some EL8 desktops and farm nodes lack dbus-run-session; the terminal must still start, with
+        # a dead bus address so GLib never autolaunches a daemon on the user's display.
+        real = platform.tool
+        with mock.patch.object(platform, "tool", lambda n: None if n == "dbus-run-session" else real(n)):
+            t = self._terminal().start()
+        try:
+            with open("/proc/%d/comm" % t._proc.pid) as f:
+                self.assertTrue(f.read().startswith("xfce4-termina"))       # launched directly
+            self.assertEqual(proc_environ(t.pid)["DBUS_SESSION_BUS_ADDRESS"], "disabled:")
+        finally:
+            t.stop()
+
 
 if __name__ == "__main__":
     unittest.main()

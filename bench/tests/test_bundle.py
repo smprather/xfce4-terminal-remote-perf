@@ -11,6 +11,7 @@ from xtrp import platform
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 BUNDLE = os.path.join(REPO, "dist", "xtrp-live.tar.gz")
+LAUNCHER = os.path.join(REPO, "dist", "xtrp-live")
 
 
 class BundleTest(XvfbFixture):
@@ -39,6 +40,24 @@ class BundleTest(XvfbFixture):
         self.assertEqual(r.returncode, 0, r.stderr.decode()[-1000:])
         d = json.loads(r.stdout.decode())
         self.assertIn("DAMAGE", d["xlat_info"]["extensions"])
+
+    def test_launcher_unpacks_the_bundle_and_runs_auto(self):
+        # What a VM does after `git pull`: one command, nothing unpacked by hand. Its stdout is the paste.
+        if not platform.tool("xfce4-terminal"):
+            raise unittest.SkipTest("no xfce4-terminal")
+        cache = os.path.join(self.tmp, "cache")
+        env = dict(platform.plain_env(), DISPLAY=self.display, HOME=self.tmp, XDG_CACHE_HOME=cache,
+                   DBUS_SESSION_BUS_ADDRESS="disabled:")
+        r = subprocess.run([LAUNCHER, "--label", "T1 bundle", "--workload", "shell-echo", "--workload", "bulk-ascii",
+                            "--bytes", "1048576", "--startup-samples", "1", "--now",
+                            "--out-dir", os.path.join(self.tmp, "out")],
+                           env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=300)
+        self.assertEqual(r.returncode, 0, r.stderr.decode()[-2000:])
+        d = json.loads(r.stdout.decode())
+        self.assertEqual(d["label"], "T1 bundle")
+        self.assertNotIn("err", d["w"]["shell-echo"], d)
+        self.assertGreater(d["w"]["bulk-ascii"]["mbs"], 0)
+        self.assertTrue(os.listdir(os.path.join(cache, "xtrp-live")))
 
 
 if __name__ == "__main__":

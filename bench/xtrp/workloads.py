@@ -271,6 +271,16 @@ def _nvim():
     return platform.tool("nvim") or "nvim"
 
 
+def missing_tool(name):
+    """The program workload `name` needs and this machine lacks ("nvim" or "tmux"), else None. tmux is
+    looked up through tmux_argv() like every other use; both lookups fall back to a bare name."""
+    if name.startswith("nvim") and not os.path.isabs(_nvim()):
+        return "nvim"
+    if name.startswith("tmux") and not os.path.isabs(tmux_argv("xtrp-probe")[0]):
+        return "tmux"
+    return None
+
+
 def _tmux_env(ctx):
     return "TMUX_TMPDIR=" + ctx.workdir
 

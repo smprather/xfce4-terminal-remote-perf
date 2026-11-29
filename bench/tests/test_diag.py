@@ -32,6 +32,13 @@ class ScrubTest(unittest.TestCase):
                 "CaskaydiaCove Nerd Font Mono", "rgba"]
         self.assertEqual(scrub(keep), keep)
 
+    def test_scrub_can_leave_our_own_keys_alone(self):
+        # The live paste's keys are our names ("xtrp", "lat", workload names); a user called xtrp
+        # (as in the bench containers) must not turn {"xtrp": 1} into {"<user>": 1}.
+        with mock.patch.dict(os.environ, {"USER": "xtrp"}):
+            out = scrub({"xtrp": 1, "label": "run by xtrp"}, keys=False)
+        self.assertEqual(out, {"xtrp": 1, "label": "run by <user>"})
+
     def test_scrub_does_not_mutate_input(self):
         planted = {"ip": ["10.9.8.7"]}
         scrub(planted)

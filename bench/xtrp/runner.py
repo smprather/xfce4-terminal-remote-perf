@@ -149,10 +149,23 @@ def _region_px(region, geometry):
     return x, y, min(w - x, int(nc * cw) + 2), min(h - y, int(nr * ch) + 2)
 
 
-def _measure_latency(term, xs, rfb, metrics, wl, geometry):
+def _latency_samples(xs, term, region, require_focus):
+    """xlat.latency on the terminal. With `require_focus` (live runs on a real desktop) nothing is
+    typed unless the terminal has keyboard focus; one refusal gets a second focus attempt."""
+    for attempt in (1, 2):
+        try:
+            return xlat.latency(xs.display, term.window, LATENCY_SAMPLES, KEY_INTERVAL_MS, detail=True,
+                                region=region, verify_pixels=region is not None, require_focus=require_focus)
+        except xlat.NotFocusedError:
+            if attempt == 2:
+                raise
+            xlat.focus(xs.display, term.window)
+            time.sleep(0.5)
+
+
+def _measure_latency(term, xs, rfb, metrics, wl, geometry, require_focus=False):
     region = _region_px(wl.region, geometry)
-    samples = xlat.latency(xs.display, term.window, LATENCY_SAMPLES, KEY_INTERVAL_MS, detail=True,
-                           region=region, verify_pixels=region is not None)
+    samples = _latency_samples(xs, term, region, require_focus)
     metrics["latency_ms"] = [s["ms"] for s in samples]
     if region is None:                # pixel-checked samples need no multi-paint caveat
         metrics["latency_multi_paint"] = sum(1 for s in samples if s["paints"] > 1)
@@ -194,8 +207,22 @@ def _measure_throughput(term, dw, ctx, wl, metrics, flags):
         metrics["frames"] = end["frames"]
 
 
-def run_one(key, iteration, n_bytes, registry, xs, xlat_info, rfb, proxy, rc):
-    """One measured run; always returns a record (errors go to flags.errors)."""
+def _cpu_s(pid):
+    """proc_cpu_s(pid), or None when there is no pid (a remote X server) or it cannot be read."""
+    if not pid:
+        return None
+    try:
+        return proc_cpu_s(pid)
+    except OSError:
+        return None
+
+
+def run_one(key, iteration, n_bytes, registry, xs, xlat_info, rfb, proxy, rc, live=False, observe=None):
+    """One measured run; always returns a record (errors go to flags.errors).
+
+    `live`: on a user's real desktop. Keys are typed only while the terminal has focus, the
+    pointer is left alone, and `xs.pid` may be None (X server on another host). `observe(term)` is
+    called once the terminal is up."""
     metrics = {}
     flags = {"drain_timeout": False, "errors": []}
     geometry = None
@@ -208,7 +235,8 @@ def run_one(key, iteration, n_bytes, registry, xs, xlat_info, rfb, proxy, rc):
                                         sync=(key.variant == "sync"), n_bytes=n_bytes)
             stack.callback(workloads.cleanup, ctx)
             build = registry[key.build]
-            _park_pointer(xs.display)
+            if not live:
+                _park_pointer(xs.display)
             if rfb is not None:
                 rfb.reset_stats()
             x11_launch = proxy.stats() if proxy is not None else None
@@ -217,6 +245,8 @@ def run_one(key, iteration, n_bytes, registry, xs, xlat_info, rfb, proxy, rc):
             stack.callback(term.stop)
             term.start()
             metrics["startup_ms"] = term.startup_ms
+            if observe is not None:
+                observe(term)
             if proxy is not None:
                 metrics["startup_x11_replies"] = proxy.stats()["replies"] - x11_launch["replies"]
             dw = DamageWatch(xs.display, term.window)
@@ -238,10 +268,10 @@ def run_one(key, iteration, n_bytes, registry, xs, xlat_info, rfb, proxy, rc):
             x11_0 = proxy.stats() if proxy is not None else None
             # Terminal and X server CPU share one window: from the start of the workload phase until
             # its damage has drained, so work a build moves into the drain is still counted.
-            tcpu0, xcpu0 = proc_cpu_s(term.pid), proc_cpu_s(xs.pid)
+            tcpu0, xcpu0 = proc_cpu_s(term.pid), _cpu_s(xs.pid)
             dw.reset()
             if wl.kind == "latency":
-                _measure_latency(term, xs, rfb, metrics, wl, geometry)
+                _measure_latency(term, xs, rfb, metrics, wl, geometry, require_focus=live)
             else:
                 open(ctx.go_path, "w").close()
                 _measure_throughput(term, dw, ctx, wl, metrics, flags)
@@ -249,7 +279,9 @@ def run_one(key, iteration, n_bytes, registry, xs, xlat_info, rfb, proxy, rc):
             metrics["damage_events"] = dmg["events"]
             metrics["damage_area_px"] = dmg["area_px"]
             metrics["term_cpu_s"] = proc_cpu_s(term.pid) - tcpu0
-            metrics["xserver_cpu_s"] = proc_cpu_s(xs.pid) - xcpu0
+            xcpu1 = _cpu_s(xs.pid)
+            if xcpu0 is not None and xcpu1 is not None:
+                metrics["xserver_cpu_s"] = xcpu1 - xcpu0
             if rfb is not None:
                 st = rfb.stats()
                 metrics.update(vnc_bytes=st["bytes"], vnc_updates=st["updates"],

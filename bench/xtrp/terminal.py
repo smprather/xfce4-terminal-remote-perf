@@ -3,7 +3,9 @@
 Settings are written twice from bench/conf/terminalrc.in: as terminalrc
 (read by 1.0.4) and as an xfconf channel file (read by 1.1+, e.g. the
 host's 1.2.0). The terminal runs under its own dbus-run-session so xfconfd
-starts against the per-run HOME and nothing reaches a desktop session bus.
+starts against the per-run HOME and nothing reaches a desktop session bus;
+where dbus-run-session is missing (some EL8 desktops, farm nodes) it gets a
+dead bus address instead, so GLib never autolaunches a daemon.
 """
 
 import fcntl
@@ -25,8 +27,9 @@ SIZES = {"small": "120x40", "large": "maximised"}
 _SIZE_ARGS = {"small": ["--geometry", "120x40"], "large": ["--maximize"]}
 FONTS = {"caskaydia": "CaskaydiaCove Nerd Font Mono 12", "dejavu": "DejaVu Sans Mono 12"}
 
-_REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-RC_TEMPLATE = os.path.join(_REPO, "bench", "conf", "terminalrc.in")
+# conf/ sits next to the xtrp package both in the repo (bench/) and in the live bundle.
+_BENCH = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+RC_TEMPLATE = os.path.join(_BENCH, "conf", "terminalrc.in")
 _counter = itertools.count(1)
 
 
@@ -130,7 +133,8 @@ class Terminal(object):
     def _find_pid(self, timeout_s=2.0):
         deadline = time.monotonic() + timeout_s
         while time.monotonic() < deadline:
-            for pid, _ in descendants(self._proc.pid):
+            # The launched process itself when started directly (no dbus-run-session), else a child.
+            for pid, _ in [(self._proc.pid, None)] + descendants(self._proc.pid):
                 st = proc_stat(pid)
                 if st and st[2].startswith("xfce4-termina"):
                     return pid
@@ -143,7 +147,13 @@ class Terminal(object):
         extra = dict(self.build.env)
         extra.update(self.env)
         env = platform.child_env(self.display, self.workdir, extra)
-        argv = (["dbus-run-session", "--", self.build.exec_path, "--disable-server"]
+        bus = platform.tool("dbus-run-session")
+        if bus:
+            prefix = [bus, "--"]
+        else:
+            prefix = []
+            env["DBUS_SESSION_BUS_ADDRESS"] = "disabled:"
+        argv = (prefix + [self.build.exec_path, "--disable-server"]
                 + _SIZE_ARGS[self.size] + ["--title", self.title,
                  "--hide-menubar", "--hide-toolbar", "-x"] + self.command)
         log_path = os.path.join(self.workdir, "%s.log" % self.title)

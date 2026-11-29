@@ -91,6 +91,49 @@ def _countdown(seconds):
         time.sleep(1)
 
 
+_AUTO_S_PER_WORKLOAD = 8       # rough (55 s for all 13 in the el8 container); the "about N minutes" line only
+
+
+def _cmd_live_auto(args):
+    from xtrp import live
+    display = os.environ.get("DISPLAY", "")
+    if not display:
+        sys.stderr.write("DISPLAY is not set: run this inside your desktop session\n")
+        return 2
+    workloads = args.workload or list(live.AUTO_WORKLOADS)
+    label = args.label or live.detect_label(display)
+    if args.what == "t2" and not args.label:
+        label = "T2" + label[2:]
+    minutes = max(1, int(round((len(workloads) * args.iterations * _AUTO_S_PER_WORKLOAD + 30) / 60.0)))
+    say = lambda msg: (sys.stderr.write(msg + "\n"), sys.stderr.flush())
+    say("Measuring: %s   (wrong? Ctrl-C now and add --label \"...\")" % label)
+    if args.what == "t2":
+        say("The terminal runs on a farm node (bsub) and opens its windows on this desktop.")
+    say("For about %d minute%s terminal windows will open, run tests, and close. Keep your hands off\n"
+        "the keyboard and mouse. Keys ('a' and BackSpace only) go only to windows this opened."
+        % (minutes, "" if minutes == 1 else "s"))
+    if not args.now:
+        _countdown(5)
+    kw = dict(label=label, workloads=workloads, iterations=args.iterations, n_bytes=args.bytes,
+              startup_samples=args.startup_samples, out_dir=args.out_dir, progress=say)
+    try:
+        if args.what == "t2":
+            summary, text, path = live.live_t2(display, **kw)
+        else:
+            summary, text, path = live.live_auto(display, **kw)
+    except RuntimeError as e:
+        say("failed: %s" % e)
+        return 1
+    sys.stdout.flush()
+    sys.stdout.buffer.write(text.encode("utf-8"))
+    sys.stdout.buffer.flush()
+    errs = sorted(w for w, s in summary.get("w", {}).items() if "err" in s)
+    if errs:
+        say("note: %d test(s) failed (%s); their error is in the results" % (len(errs), ", ".join(errs)))
+    say("Saved to %s (%d bytes). Paste that file's contents back." % (path, len(text.encode("utf-8"))))
+    return 0
+
+
 def _cmd_live(args):
     from xtrp import diag, live, xlat
     display = os.environ.get("DISPLAY", "")
@@ -185,6 +228,20 @@ def main(argv=None):
     q.add_argument("--samples", type=int, default=5)
     q.add_argument("--exec", default="xfce4-terminal", help="terminal to launch (default: from PATH)")
     q.set_defaults(func=_cmd_live)
+    from xtrp.live import AUTO_WORKLOADS, DEFAULT_OUT_DIR
+    for what, text in (("auto", "the whole live run in one command: diag, startup, every workload"),
+                       ("t2", "the same, with the terminal on a farm node (bsub) displaying here; set "
+                              "XTRP_BSUB_ARGS, XTRP_FARM_TERMINAL, optionally XTRP_T2_DISPLAY")):
+        q = live_sub.add_parser(what, help=text)
+        q.add_argument("--label", help="scenario name in the results (default: detected, e.g. T1 MATE TigerVNC)")
+        q.add_argument("--workload", action="append", choices=list(AUTO_WORKLOADS),
+                       help="run only this workload (repeatable; default: all)")
+        q.add_argument("--iterations", type=int, default=1)
+        q.add_argument("--startup-samples", type=int, default=5)
+        q.add_argument("--out-dir", default=DEFAULT_OUT_DIR)
+        q.add_argument("--now", action="store_true", help="skip the 5 s countdown")
+        q.add_argument("--bytes", type=int, help=argparse.SUPPRESS)
+        q.set_defaults(func=_cmd_live_auto)
     q = live_sub.add_parser("watch", help="damage and X server CPU while you drive a window")
     q.add_argument("--window", type=lambda v: int(v, 0), required=True)
     q.add_argument("--seconds", type=int, default=30)
