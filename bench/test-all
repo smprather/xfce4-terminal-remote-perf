@@ -1,31 +1,44 @@
 #!/bin/sh
-# Run the xtrp unittest suite on el8, el9 (bench containers) and natively on
-# the host. Prints one line per platform and exits 1 if any platform failed.
-# Full logs go to $XTRP_TEST_LOGS (default: a fresh temp directory).
+# Run the xtrp unittest suite on el8, el9 (bench containers) and natively on the host, all three at
+# once. Prints one line per platform and exits 1 if any platform failed. Full logs go to
+# $XTRP_TEST_LOGS (default: a fresh temp directory).
+#   bench/test-all                                  the whole suite (about 2 minutes)
+#   bench/test-all tests.test_live.PackTest ...     only these tests (module, class or method names)
 set -u
 
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 cd "$root" || exit 1
 logs=${XTRP_TEST_LOGS:-$(mktemp -d "${TMPDIR:-/tmp}/xtrp-test-XXXXXX")}
 mkdir -p "$logs"
-status=0
+
+if [ $# -gt 0 ]; then
+    set -- python3 -m unittest "$@"
+else
+    set -- python3 -m unittest discover -s bench/tests -t bench
+fi
 
 run() {
     name=$1
     shift
-    log="$logs/$name.log"
-    if "$@" python3 -m unittest discover -s bench/tests -t bench >"$log" 2>&1; then
-        result=OK
+    if "$@" >"$logs/$name.log" 2>&1; then
+        echo OK >"$logs/$name.status"
     else
-        result=FAIL
-        status=1
+        echo FAIL >"$logs/$name.status"
     fi
+}
+
+run el8 bench/container "$@" &
+run el9 bench/container --el 9 "$@" &
+run host env PYTHONPATH="$root/bench" "$@" &
+wait
+
+status=0
+for name in el8 el9 host; do
+    log="$logs/$name.log"
+    result=$(cat "$logs/$name.status" 2>/dev/null || echo FAIL)
+    [ "$result" = OK ] || status=1
     ran=$(sed -n 's/^Ran \([0-9]*\) tests\{0,1\} in.*/\1/p' "$log" | tail -n 1)
     skipped=$(sed -n 's/.*skipped=\([0-9]*\).*/\1/p' "$log" | tail -n 1)
     echo "$name: $result (${ran:-0} tests, ${skipped:-0} skipped) $log"
-}
-
-run el8 bench/container
-run el9 bench/container --el 9
-run host
+done
 exit $status
