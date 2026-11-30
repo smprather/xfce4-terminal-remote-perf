@@ -64,6 +64,11 @@ see your home directory and the clone at the same paths. The terminal there
 opens its windows on this desktop, so keep your hands off as for T1. One T2 run
 is enough.
 
+Any run inside an LSF job counts as T2 (it reads LSF's job variables) and
+records the job's queue and submission host. So submitting it yourself works
+too, as `bsub <options> <clone>/dist/xtrp-live`, as long as `DISPLAY` names this
+desktop (`<host>:<n>`) and `XTRP_TERMINAL` points at the farm's terminal.
+
 ## What it does to your desktop
 
 - Opens a maximised xfce4-terminal window for each test (13 tests, plus 5

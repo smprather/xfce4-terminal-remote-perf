@@ -125,10 +125,15 @@ class ScenarioLabelTest(unittest.TestCase):
         self.assertEqual(live.scenario_label("hosta:1", xfce, "Xvnc", {"XDG_CURRENT_DESKTOP": "XFCE"}, local=True),
                          "T1 XFCE TigerVNC")
 
-    def test_farm_job_that_lands_on_the_desktop_host_says_so(self):
-        self.assertEqual(live.final_label("T2 XFCE TigerVNC", local=True), "T2-same-host XFCE TigerVNC")
-        self.assertEqual(live.final_label("T2 XFCE TigerVNC", local=False), "T2 XFCE TigerVNC")
-        self.assertEqual(live.final_label("T1 XFCE TigerVNC", local=True), "T1 XFCE TigerVNC")
+    def test_lsf_job_context_comes_from_its_variables(self):
+        self.assertIsNone(live.lsf_context({}))
+        env = {"LSB_JOBID": "42", "LSB_QUEUE": "short", "LSB_SUB_HOST": "deskhost", "LSB_INTERACTIVE": "Y"}
+        self.assertEqual(live.lsf_context(env), {"queue": "short", "sub_host": "deskhost", "interactive": True})
+
+    def test_an_lsf_job_is_t2(self):
+        # The LSF variables are the plainest sign of a farm node, whatever DISPLAY looks like.
+        info = {"wm_name": "Xfwm4", "extensions": ["VNC-EXTENSION"]}
+        self.assertEqual(live.scenario_label(":1", info, None, {}, local=True, lsf=True), "T2 XFCE TigerVNC")
 
     def test_label_carries_the_terminal_its_vte_and_the_host(self):
         self.assertEqual(live.make_label("T1 XFCE TigerVNC", "xfce4-terminal 1.0.4 (Xfce 4.16)", "0.52.4", "hostx"),
@@ -225,6 +230,7 @@ class LiveAutoTest(XvfbFixture):
         self.assertIn(" vte-%s %s test" % (summary["env"]["vte"], host), summary["label"])
         self.assertEqual(summary["host"], host)          # recorded as is: runs get scattered over hosts
         self.assertEqual(summary["display"], self.display)
+        self.assertNotIn("lsf", summary)                 # not an LSF job
         w = summary["w"]
         for name in ("shell-echo", "tmux-type-load"):
             self.assertNotIn("err", w[name], w[name])
@@ -248,6 +254,12 @@ class LiveAutoTest(XvfbFixture):
         self.assertIn("focus", summary["w"]["shell-echo"]["err"])
         self.assertEqual(self.stop_testwin(thief)["keys"], 0)
 
+    def test_auto_inside_an_lsf_job_is_t2(self):
+        with mock.patch.dict(os.environ, {"LSB_JOBID": "7", "LSB_QUEUE": "q"}):
+            summary, _, _ = live.live_auto(self.display, workloads=[], startup_samples=0, out_dir=self.out_dir)
+        self.assertTrue(summary["label"].startswith("T2 "), summary["label"])
+        self.assertEqual(summary["lsf"], {"queue": "q", "sub_host": None, "interactive": False})
+
     def test_auto_skips_workloads_whose_tool_is_missing(self):
         real = platform.tool
         with mock.patch.object(platform, "tool", lambda n: None if n == "nvim" else real(n)):
@@ -266,6 +278,8 @@ class LiveAutoTest(XvfbFixture):
                     "while [ \"$1\" != env ]; do shift; done\n"
                     "echo 'Job <42> is submitted to queue <q>.'\n"
                     "echo '<<Starting on farmnode7>>' >&2\n"
+                    "LSB_JOBID=42 LSB_QUEUE=q LSB_SUB_HOST=$(uname -n) LSB_INTERACTIVE=Y\n"
+                    "export LSB_JOBID LSB_QUEUE LSB_SUB_HOST LSB_INTERACTIVE\n"
                     "exec \"$@\"\n")
         os.chmod(fake, os.stat(fake).st_mode | stat.S_IXUSR)
         env = {"XTRP_BSUB": fake, "XTRP_BSUB_ARGS": "-q short -R 'select[mem>1]'",
@@ -280,10 +294,11 @@ class LiveAutoTest(XvfbFixture):
         self.assertIn("DISPLAY=" + self.display, args)
         self.assertIn("--scenario", args)                 # the desktop's view of the scenario
         label = summary["label"]
-        self.assertTrue(label.startswith("T2-same-host "), label)      # the stand-in ran the job right here
+        self.assertTrue(label.startswith("T2 "), label)
         self.assertTrue(label.endswith(" %s test" % socket.gethostname()), label)
         self.assertEqual(summary["host"], socket.gethostname())         # kept through the desktop-side scrub
         self.assertEqual(summary["display"], self.display)
+        self.assertEqual(summary["lsf"], {"queue": "q", "sub_host": socket.gethostname(), "interactive": True})
         self.assertNotIn("err", summary["w"]["shell-echo"])
         self.assertNotIn("farmnode7", text)
         self.assertNotIn("Job <42>", text)

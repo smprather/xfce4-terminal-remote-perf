@@ -153,12 +153,12 @@ def _comm(pid):
         return None
 
 
-def scenario_label(display, info, server_comm=None, session=None, local=False):
-    """"T1|T2 <desktop> <remote tool>" from what is visible. T2 when $DISPLAY is TCP and its server
-    is not `local` (running on this machine); then only the X server itself is consulted (the session
-    variables would be the node's)."""
+def scenario_label(display, info, server_comm=None, session=None, local=False, lsf=False):
+    """"T1|T2 <desktop> <remote tool>" from what is visible. T2 inside an `lsf` job, or when $DISPLAY
+    is TCP and its server is not `local` (running on this machine); then only the X server itself is
+    consulted (the session variables would be the node's)."""
     info = info or {}
-    t2 = diag.display_transport(display) == "tcp" and not local
+    t2 = lsf or (diag.display_transport(display) == "tcp" and not local)
     wm = (info.get("wm_name") or "").lower()
     cur = "" if t2 else " ".join((session or {}).get(k) or "" for k in ("XDG_CURRENT_DESKTOP",
                                                                          "DESKTOP_SESSION")).lower()
@@ -194,7 +194,16 @@ def scenario_label(display, info, server_comm=None, session=None, local=False):
 
 def detect_label(display):
     pid = xserver_pid(display)
-    return scenario_label(display, xlat.info(display), _comm(pid), os.environ, local=pid is not None)
+    return scenario_label(display, xlat.info(display), _comm(pid), os.environ, local=pid is not None,
+                          lsf=lsf_context(os.environ) is not None)
+
+
+def lsf_context(environ):
+    """The LSF job this runs in, from its variables ({"queue", "sub_host", "interactive"}), or None."""
+    if not environ.get("LSB_JOBID"):
+        return None
+    return collections.OrderedDict([("queue", environ.get("LSB_QUEUE")), ("sub_host", environ.get("LSB_SUB_HOST")),
+                                    ("interactive", environ.get("LSB_INTERACTIVE") == "Y")])
 
 
 def make_label(scenario, term, vte, host, note=None):
@@ -202,14 +211,6 @@ def make_label(scenario, term, vte, host, note=None):
     m = re.search(r"\d+\.\d+(?:\.\d+)?", term or "")
     parts = [scenario, "term-" + (m.group(0) if m else "unknown"), "vte-" + (vte or "unknown"), host]
     return " ".join(parts + ([note] if note else []))
-
-
-def final_label(label, local):
-    """`label`, except that a T2 run whose X server turns out to be on this machine (the farm job
-    landed on the desktop host itself) says so."""
-    if local and label.startswith("T2 "):
-        return "T2-same-host " + label[3:]
-    return label
 
 
 def live_build():
@@ -465,12 +466,14 @@ def live_auto(display, scenario=None, note=None, workloads=AUTO_WORKLOADS, itera
     info = xlat.info(display)
     xs = _LiveServer(display)
     build = live_build()
-    scenario = final_label(scenario or detect_label(display), xserver_pid(display) is not None)
+    scenario = scenario or detect_label(display)
     host = socket.gethostname()
-    # host and display are kept as they are (the scrubber would hide them): runs get scattered over
-    # hosts and displays, and this is how they are told apart.
-    summary = collections.OrderedDict([("xtrp", 1), ("label", scenario), ("host", host), ("display", display),
-                                       ("when", time.strftime("%Y-%m-%d %H:%M"))])
+    lsf = lsf_context(os.environ)
+    # host, display and the LSF job are kept as they are (the scrubber would hide them): runs get
+    # scattered over hosts and displays, and this is how they are told apart.
+    summary = collections.OrderedDict([("xtrp", 1), ("label", scenario), ("host", host), ("display", display)]
+                                      + ([("lsf", lsf)] if lsf else [])
+                                      + [("when", time.strftime("%Y-%m-%d %H:%M"))])
     env = env_summary(diag.collect(display))
     env["term"] = _term_version(build, display)
     env["term_exe"] = build.exec_path
@@ -512,6 +515,8 @@ def live_auto(display, scenario=None, note=None, workloads=AUTO_WORKLOADS, itera
     summary["w"] = collections.OrderedDict((w, summarize_records(r)) for w, r in recs.items() if r)
     context = {"label": make_label(scenario, env["term"], env["vte"], host, note), "host": host,
                "display": display}
+    if lsf:
+        context["lsf"] = lsf
     summary = diag.scrub(summary, keys=False)
     summary.update(context)
     text, path = _save(summary, out_dir)
@@ -561,7 +566,7 @@ def live_t2(display, scenario=None, note=None, workloads=None, iterations=1, n_b
         sys.stderr.write(r.stdout)
         raise RuntimeError("the farm side returned no results (bsub exit status %d); its output is above"
                            % r.returncode)
-    context = {k: paste[k] for k in ("label", "host", "display") if k in paste}     # the node's, as recorded
+    context = {k: paste[k] for k in ("label", "host", "display", "lsf") if k in paste}  # the node's, as recorded
     summary = diag.scrub(paste, keys=False)
     summary.update(context)
     text, path = _save(summary, out_dir)
