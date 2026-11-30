@@ -27,6 +27,13 @@ class ScrubTest(unittest.TestCase):
         self.assertIn("<host>", out)
         self.assertIn("<user>", out)
 
+    def test_scrub_removes_the_display_host_even_when_it_contains_the_user_name(self):
+        # On a farm node $DISPLAY names the desktop host, not this one. A desktop host named after its
+        # user must come out whole as <host>, not as "<site prefix>-<user>".
+        with mock.patch.dict(os.environ, {"USER": "zelda", "LOGNAME": "zelda", "DISPLAY": "abcvl-zelda:3"}):
+            out = scrub({"err": "cannot open display abcvl-zelda:3.0"})
+        self.assertEqual(out, {"err": "cannot open display <host>:3.0"})
+
     def test_scrub_keeps_versions_times_and_vendor_names(self):
         keep = ["vte291-0.52.4-2.el8.x86_64", "18:14:53", "The X.Org Foundation", "3.32.2", "GNOME-Classic:GNOME",
                 "CaskaydiaCove Nerd Font Mono", "rgba"]

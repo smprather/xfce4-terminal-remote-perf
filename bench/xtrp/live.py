@@ -150,6 +150,8 @@ def scenario_label(display, info, server_comm=None, session=None):
         desktop = "MATE"
     elif "classic" in cur:
         desktop = "GNOME-Classic"
+    elif "xfce" in cur or "xfwm" in wm:
+        desktop = "XFCE"
     elif "gnome" in cur or "gnome" in wm or "mutter" in wm:
         desktop = "GNOME"
     else:

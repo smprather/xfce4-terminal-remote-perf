@@ -84,6 +84,12 @@ class ScenarioLabelTest(unittest.TestCase):
         self.assertEqual(live.scenario_label(":5", {"wm_name": "Marco", "extensions": []}, "etxvnc", {}),
                          "T1 MATE ETX")
 
+    def test_xfce_session_is_labelled_xfce(self):
+        xfce = {"wm_name": "Xfwm4", "vendor": "The X.Org Foundation", "extensions": ["VNC-EXTENSION"]}
+        self.assertEqual(live.scenario_label(":1", xfce, "Xvnc", {"XDG_CURRENT_DESKTOP": "XFCE"}),
+                         "T1 XFCE TigerVNC")
+        self.assertEqual(live.scenario_label("hosta:1", xfce, None, {}), "T2 XFCE TigerVNC")
+
     def test_t2_label_comes_from_the_x_server_alone(self):
         # On the farm node the session variables (if any) are the node's, not the desktop's.
         info = {"wm_name": "GNOME Shell", "vendor": "The X.Org Foundation", "extensions": ["TIGERVNC"]}

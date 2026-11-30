@@ -63,6 +63,11 @@ def scrub(obj, extra_terms=(), keys=True):
     are our own names, which a user or host name must never rewrite)."""
     host = socket.gethostname()
     host_names = {host, host.split(".")[0]}
+    # On a farm node $DISPLAY names the desktop host, which may also contain the user name.
+    display = os.environ.get("DISPLAY", "")
+    display_host = display.rsplit(":", 1)[0] if display_transport(display) == "tcp" else ""
+    if display_host and display_host != "localhost":
+        host_names |= {display_host, display_host.split(".")[0]}
     user_names = {getpass.getuser(), os.environ.get("USER", ""), os.environ.get("LOGNAME", "")}
     hosts = [_word_re(h) for h in sorted(host_names, key=len, reverse=True) if len(h) >= 2]
     users = [_word_re(u) for u in sorted(user_names, key=len, reverse=True) if len(u) >= 2]
