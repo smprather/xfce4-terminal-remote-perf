@@ -12,8 +12,10 @@ import fcntl
 import itertools
 import os
 import re
+import select
 import signal
 import struct
+import subprocess
 import termios
 import time
 from xml.sax.saxutils import quoteattr
@@ -35,6 +37,45 @@ _counter = itertools.count(1)
 
 class TerminalStartError(RuntimeError):
     pass
+
+
+# Lines a terminal's private D-Bus session logs on every start; never the reason it failed.
+_BUS_NOISE = re.compile(r"dbus-daemon\[\d+\]: \[session [^\]]*\] (Activating|Successfully activated)")
+_ESCAPES = re.compile(r"\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|.)")
+
+
+def command_output(argv, env, seconds=3.0):
+    """What `argv` prints on a terminal (a pty, TERM=xterm-256color) within `seconds`, as plain text.
+    For start failures: a command that dies at once (e.g. tmux refusing to start) prints its reason
+    into a window that never mapped. Stops the command's process group when the time is up."""
+    master, slave = os.openpty()
+    try:
+        proc = subprocess.Popen(argv, env=dict(env, TERM="xterm-256color"), stdin=slave, stdout=slave,
+                                stderr=slave, start_new_session=True)
+    except OSError as e:
+        os.close(master)
+        return "cannot run %s: %s" % (argv[0], e)
+    finally:
+        os.close(slave)
+    out = b""
+    deadline = time.monotonic() + seconds
+    try:
+        while True:
+            left = deadline - time.monotonic()
+            if left <= 0 or not select.select([master], [], [], left)[0]:
+                break
+            try:
+                chunk = os.read(master, 4096)
+            except OSError:                 # EIO: the command and everything it started has exited
+                break
+            if not chunk:
+                break
+            out += chunk
+    finally:
+        stop_group(proc, grace_s=1.0)
+        os.close(master)
+    text = _ESCAPES.sub("", out.decode("utf-8", "replace")).replace("\r", "")
+    return " | ".join(line.strip() for line in text.splitlines() if line.strip())[-400:]
 
 
 def _kebab(key):
@@ -120,6 +161,7 @@ class Terminal(object):
         self.xlat_display = xlat_display or display
         self.window = self.pid = self.startup_ms = self.title = None
         self._proc = None
+        self._env = {}
 
     def _write_settings(self):
         rc, xml = render_settings(self.font)
@@ -147,6 +189,7 @@ class Terminal(object):
         extra = dict(self.build.env)
         extra.update(self.env)
         env = platform.child_env(self.display, self.workdir, extra)
+        self._env = env
         bus = platform.tool("dbus-run-session")
         if bus:
             prefix = [bus, "--"]
@@ -176,7 +219,7 @@ class Terminal(object):
                 break
             except xlat.WindowTimeout:
                 if exited(self._proc):
-                    self._fail("terminal exited before mapping its window", log_path)
+                    self._fail("terminal exited before mapping its window", log_path, probe=True)
         self.startup_ms = (t_win - t0) * 1000.0
         self.pid = self._find_pid()
         if self.pid is None:
@@ -185,14 +228,20 @@ class Terminal(object):
             xlat.fill_screen(self.xlat_display, self.window)
         return self
 
-    def _fail(self, why, log_path):
+    def _fail(self, why, log_path, probe=False):
+        """Raise TerminalStartError: `why`, then (with `probe`) what the command prints when run on its
+        own, then the terminal's log without D-Bus chatter. Errors are cut short downstream, so the
+        most telling text comes first."""
         try:
             with open(log_path, "rb") as f:
                 tail = f.read()[-1500:].decode("utf-8", "replace")
         except OSError:
             tail = ""
+        tail = "\n".join(line for line in tail.splitlines() if line.strip() and not _BUS_NOISE.search(line))
         self.stop()
-        raise TerminalStartError("%s\n%s" % (why, tail))
+        said = command_output(self.command, self._env) if probe else ""
+        parts = [why] + (["the command alone printed: " + said] if said else []) + ([tail] if tail else [])
+        raise TerminalStartError("\n".join(parts))
 
     def geometry(self, settle_s=0.0):
         """xlat.geometry of the window, once it has stopped changing for 0.3 s (or `settle_s` passed)."""

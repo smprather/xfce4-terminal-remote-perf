@@ -12,7 +12,7 @@ from tests.xenv import group_members, need_tool, pid_alive, wait_gone
 from xtrp import platform, xlat
 from xtrp.display import XServer
 from xtrp.model import Build, load_builds
-from xtrp.terminal import FONTS, SIZES, Terminal
+from xtrp.terminal import FONTS, SIZES, Terminal, TerminalStartError, command_output
 
 PLANTED = {"WAYLAND_DISPLAY": "wayland-77", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/4242/bus",
            "XDG_RUNTIME_DIR": "/run/user/4242", "XDG_SESSION_TYPE": "wayland"}
@@ -175,6 +175,36 @@ class TerminalTest(unittest.TestCase):
             self.assertEqual(proc_environ(t.pid)["DBUS_SESSION_BUS_ADDRESS"], "disabled:")
         finally:
             t.stop()
+
+    def test_a_command_that_dies_at_once_is_reported_with_what_it_printed(self):
+        # On a farm node tmux refused to start, and its message went to a window that never mapped:
+        # the failure must carry what the command itself prints. A terminal that dies at once stands in.
+        dead = os.path.join(self.tmp, "dead-terminal")
+        with open(dead, "w") as f:
+            f.write("#!/bin/sh\n"
+                    "echo 'dbus-daemon[1]: [session uid=1 pid=1] Activating service name=x' >&2\n"
+                    "exit 1\n")
+        os.chmod(dead, 0o755)
+        cmd = ["sh", "-c", "echo 'need UTF-8 locale (LC_CTYPE) but have ANSI_X3.4-1968' >&2; exit 1"]
+        t = Terminal(Build("dead", dead, {}), self.xs.display, "small", "dejavu", cmd, self.tmp)
+        with self.assertRaises(TerminalStartError) as cm:
+            t.start()
+        lines = str(cm.exception).splitlines()
+        self.assertIn("need UTF-8 locale", lines[1])        # right after the reason, so it survives truncation
+        self.assertNotIn("Activating service", str(cm.exception))      # D-Bus chatter is not the reason
+
+
+class CommandOutputTest(unittest.TestCase):
+
+    def test_it_is_what_the_command_prints_on_a_terminal(self):
+        out = command_output(["sh", "-c", "[ -t 1 ] && echo on-a-tty $TERM; exit 3"], dict(os.environ))
+        self.assertEqual(out, "on-a-tty xterm-256color")
+
+    def test_a_command_that_keeps_running_is_stopped(self):
+        t0 = time.monotonic()
+        out = command_output(["sh", "-c", "echo started; exec sleep 60"], dict(os.environ), seconds=0.5)
+        self.assertLess(time.monotonic() - t0, 5)
+        self.assertEqual(out, "started")
 
 
 if __name__ == "__main__":

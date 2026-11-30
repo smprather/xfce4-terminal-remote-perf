@@ -369,7 +369,7 @@ def summarize_records(recs):
         s["dt"] = 1
     errors = [e for r in recs for e in r["flags"]["errors"]]
     if errors:
-        s["err"] = errors[0][:200]
+        s["err"] = errors[0][:300]
     return s
 
 
