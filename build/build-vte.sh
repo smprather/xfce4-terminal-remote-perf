@@ -25,6 +25,10 @@ done
 
 export PKG_CONFIG_PATH="$out/deps/lib/pkgconfig"
 
+# ICU is off: it would make libvte need EL8's libicuuc.so.60, which a stock EL8 host may not have
+# installed and EL9 does not ship (ICU 67). VTE uses ICU only for non-UTF-8 encodings, so the
+# terminal's "Set Character Encoding" offers UTF-8 only.
+
 reconfigure=""
 if [ -f "$build/meson-private/coredata.dat" ]; then
     reconfigure="--reconfigure"
@@ -33,7 +37,7 @@ fi
 meson setup $reconfigure "$build" "$root/vte" \
     --prefix="$out/root" --libdir=lib64/xfce4-terminal --buildtype=release --wrap-mode=nodownload \
     -Dgtk3=true -Dgtk4=false -Dgir=false -Dvapi=false -Dglade=false -Ddocs=false -Dapp=false -D_systemd=false \
-    -Da11y=true -Dfribidi=true -Dgnutls=true -Dicu=true
+    -Da11y=true -Dfribidi=true -Dgnutls=true -Dicu=false
 if [ "$configure_only" = 1 ]; then
     exit 0
 fi

@@ -6,5 +6,9 @@
     "baseline-twin": {
         "exec": "/usr/bin/xfce4-terminal",
         "env": {}
+    },
+    "candidate": {
+        "exec": "/work/build-out/el8/root/bin/xfce4-terminal",
+        "env": {}
     }
 }

@@ -9,7 +9,7 @@ import xml.etree.ElementTree as ET
 from unittest import mock
 
 from tests.xenv import group_members, need_tool, pid_alive, wait_gone
-from xtrp import platform, xlat
+from xtrp import live, platform, xlat
 from xtrp.display import XServer
 from xtrp.model import Build, load_builds
 from xtrp.terminal import FONTS, SIZES, Terminal, TerminalStartError, command_output
@@ -175,6 +175,20 @@ class TerminalTest(unittest.TestCase):
             self.assertEqual(proc_environ(t.pid)["DBUS_SESSION_BUS_ADDRESS"], "disabled:")
         finally:
             t.stop()
+
+    def test_candidate_runs_on_its_private_vte(self):
+        # Plan 2's build: xfce4-terminal 1.0.4 from source on the private VTE 0.84.2, built for EL8
+        # (GTK 3.22.30 here; build/clean-room-check covers stock EL8 and EL9).
+        build = load_builds()["candidate"]
+        if platform.platform_tag() != "el8" or not os.access(build.exec_path, os.X_OK):
+            self.skipTest("the candidate is an EL8 build, built by build/build-all.sh")
+        t = Terminal(build, self.xs.display, "small", "dejavu", ["sleep", "60"], self.tmp).start()
+        try:
+            versions = live.lib_versions(t.pid)
+        finally:
+            t.stop()
+        self.assertEqual(versions.get("vte"), "0.84.2")
+        self.assertEqual(versions.get("gtk"), "3.22.30")
 
     def test_a_command_that_dies_at_once_is_reported_with_what_it_printed(self):
         # On a farm node tmux refused to start, and its message went to a window that never mapped:
