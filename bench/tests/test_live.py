@@ -1,9 +1,12 @@
 import json
 import os
 import shutil
+import socket
 import stat
+import subprocess
 import tarfile
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -22,6 +25,32 @@ class LiveTest(XvfbFixture):
             live_latency(self.display, window=target, samples=6)
         self.assertEqual(self.stop_testwin(target)["keys"], 0)
         self.assertEqual(self.stop_testwin(other)["keys"], 0)
+
+    def test_xserver_pid_is_found_through_a_tcp_display_naming_this_machine(self):
+        pid = live.xserver_pid(self.display)
+        self.assertIsNotNone(pid)
+        self.assertEqual(live.xserver_pid("127.0.0.1" + self.display), pid)
+        self.assertIsNone(live.xserver_pid("192.0.2.1" + self.display))     # another machine's server
+
+    def test_xserver_pid_ignores_a_same_numbered_server_in_another_network_namespace(self):
+        # A container's X server (e.g. a parallel test run) shows in /proc with the same display number.
+        unshare = shutil.which("unshare")
+        if not unshare or subprocess.run([unshare, "-rn", "true"], stderr=subprocess.DEVNULL).returncode:
+            self.skipTest("no unprivileged network namespaces here")
+        decoy = os.path.join(self.tmp, "Xvfb")
+        shutil.copy(os.path.realpath(shutil.which("sh")), decoy)
+        proc = subprocess.Popen([unshare, "-rn", decoy, "-c", "while :; do sleep 0.1; done", "Xvfb", self.display])
+        try:
+            deadline = time.monotonic() + 5
+            while live._comm(proc.pid) != "Xvfb" and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertEqual(live._comm(proc.pid), "Xvfb")
+            pid = live.xserver_pid(self.display)
+            self.assertIsNotNone(pid)
+            self.assertNotEqual(pid, proc.pid)
+        finally:
+            proc.kill()
+            proc.wait()
 
     def test_live_latency_on_focused_window_leaves_no_net_input(self):
         target = self.start_testwin(title="target", delay_ms=5, rect="10x10")
@@ -90,11 +119,60 @@ class ScenarioLabelTest(unittest.TestCase):
                          "T1 XFCE TigerVNC")
         self.assertEqual(live.scenario_label("hosta:1", xfce, None, {}), "T2 XFCE TigerVNC")
 
+    def test_tcp_display_whose_server_runs_here_is_t1(self):
+        # DISPLAY=<this host>:1, set by a shell startup file for farm jobs, is still this machine's server.
+        xfce = {"wm_name": "Xfwm4", "vendor": "The X.Org Foundation", "extensions": ["VNC-EXTENSION"]}
+        self.assertEqual(live.scenario_label("hosta:1", xfce, "Xvnc", {"XDG_CURRENT_DESKTOP": "XFCE"}, local=True),
+                         "T1 XFCE TigerVNC")
+
+    def test_farm_job_that_lands_on_the_desktop_host_says_so(self):
+        self.assertEqual(live.final_label("T2 XFCE TigerVNC", local=True), "T2-same-host XFCE TigerVNC")
+        self.assertEqual(live.final_label("T2 XFCE TigerVNC", local=False), "T2 XFCE TigerVNC")
+        self.assertEqual(live.final_label("T1 XFCE TigerVNC", local=True), "T1 XFCE TigerVNC")
+
+    def test_label_carries_the_terminal_its_vte_and_the_host(self):
+        self.assertEqual(live.make_label("T1 XFCE TigerVNC", "xfce4-terminal 1.0.4 (Xfce 4.16)", "0.52.4", "hostx"),
+                         "T1 XFCE TigerVNC term-1.0.4 vte-0.52.4 hostx")
+        self.assertEqual(live.make_label("T2 MATE NoMachine", None, None, "hosty", note="after reboot"),
+                         "T2 MATE NoMachine term-unknown vte-unknown hosty after reboot")
+
     def test_t2_label_comes_from_the_x_server_alone(self):
         # On the farm node the session variables (if any) are the node's, not the desktop's.
         info = {"wm_name": "GNOME Shell", "vendor": "The X.Org Foundation", "extensions": ["TIGERVNC"]}
         self.assertEqual(live.scenario_label("hosta:3", info, None, {"XDG_CURRENT_DESKTOP": "MATE"}),
                          "T2 GNOME TigerVNC")
+
+
+class LibVersionsTest(unittest.TestCase):
+
+    def _system_lib(self, pattern):
+        import glob
+        found = sorted(glob.glob("/usr/lib64/" + pattern) + glob.glob("/usr/lib/" + pattern)
+                       + glob.glob("/usr/lib/x86_64-linux-gnu/" + pattern))
+        if not found:
+            self.skipTest("no %s here" % pattern)
+        return os.path.realpath(found[0])
+
+    def test_versions_come_from_the_libraries_themselves(self):
+        # A file name can mislead (GTK's carries its interface age, not its micro version), and a
+        # shared install may carry flat copies (libvte-2.91.so.0) with no version in the name at all.
+        import ctypes
+        vte, gtk = self._system_lib("libvte-2.91.so.0.*"), self._system_lib("libgtk-3.so.0.*")
+        lib = ctypes.CDLL(gtk)
+        true_gtk = "%d.%d.%d" % (lib.gtk_get_major_version(), lib.gtk_get_minor_version(),
+                                 lib.gtk_get_micro_version())
+        want = live.versions_from_maps("1-2 r-xp 0 0:0 0 %s\n1-2 r-xp 0 0:0 0 %s\n" % (vte, gtk))
+        self.assertEqual(want["gtk"], true_gtk)
+        self.assertRegex(want["vte"], r"^0\.\d+\.\d+$")
+        with tempfile.TemporaryDirectory() as d:
+            shutil.copy(vte, os.path.join(d, "libvte-2.91.so.0"))
+            shutil.copy(gtk, os.path.join(d, "libgtk-3.so.0"))
+            maps = "1-2 r-xp 0 0:0 0 %s/libvte-2.91.so.0\n1-2 r-xp 0 0:0 0 %s/libgtk-3.so.0\n" % (d, d)
+            self.assertEqual(live.versions_from_maps(maps, dict(os.environ)), want)
+
+    def test_file_name_is_the_fallback_when_the_library_cannot_be_asked(self):
+        self.assertEqual(live.versions_from_maps("1-2 r-xp 0 0:0 0 /gone/libvte-2.91.so.0.5200.4\n"),
+                         {"vte": "0.52.4"})
 
 
 class LiveBuildTest(unittest.TestCase):
@@ -134,14 +212,19 @@ class LiveAutoTest(XvfbFixture):
         need_tool("tmux")
         with mock.patch.object(runner, "_park_pointer") as park:
             summary, text, path = live.live_auto(
-                self.display, label="T1 test", workloads=["shell-echo", "tmux-type-load", "bulk-ascii"],
+                self.display, note="test", workloads=["shell-echo", "tmux-type-load", "bulk-ascii"],
                 n_bytes=1 << 20, startup_samples=1, startup_env=self._startup_env(), out_dir=self.out_dir)
         park.assert_not_called()                                      # never moves the user's pointer
         self.assertEqual(json.loads(text), summary)
         with open(path) as f:
             self.assertEqual(f.read(), text)
         self.assertLess(len(text.encode("utf-8")), 3000, text)
-        self.assertEqual(summary["label"], "T1 test")
+        host = socket.gethostname()
+        self.assertTrue(summary["label"].startswith("T1 "), summary["label"])       # labels are made here
+        self.assertRegex(summary["label"], r" term-\d+\.\d+\.\d+ ")
+        self.assertIn(" vte-%s %s test" % (summary["env"]["vte"], host), summary["label"])
+        self.assertEqual(summary["host"], host)          # recorded as is: runs get scattered over hosts
+        self.assertEqual(summary["display"], self.display)
         w = summary["w"]
         for name in ("shell-echo", "tmux-type-load"):
             self.assertNotIn("err", w[name], w[name])
@@ -153,13 +236,14 @@ class LiveAutoTest(XvfbFixture):
         self.assertEqual(summary["env"]["transport"], "unix")
         self.assertRegex(summary["env"]["vte"], r"^0\.\d+\.\d+$")       # read from the running terminal
         self.assertIn("xfce4-terminal", summary["env"]["term"])
+        self.assertRegex(summary["env"].get("tmux"), r"^tmux \S+$")    # tmux's own redraw rules vary by version
 
     def test_auto_types_nothing_unless_its_own_window_has_focus(self):
         thief = self.start_testwin(title="thief", delay_ms=0, rect="10x10")
         real_focus = xlat.focus
         with mock.patch.object(xlat, "focus", lambda display, window: real_focus(display, thief)), \
                 mock.patch.object(live, "xserver_pid", return_value=None):   # as on the farm node
-            summary, _, _ = live.live_auto(self.display, label="x", workloads=["shell-echo"], startup_samples=0,
+            summary, _, _ = live.live_auto(self.display, note="x", workloads=["shell-echo"], startup_samples=0,
                                            out_dir=self.out_dir)
         self.assertIn("focus", summary["w"]["shell-echo"]["err"])
         self.assertEqual(self.stop_testwin(thief)["keys"], 0)
@@ -167,7 +251,7 @@ class LiveAutoTest(XvfbFixture):
     def test_auto_skips_workloads_whose_tool_is_missing(self):
         real = platform.tool
         with mock.patch.object(platform, "tool", lambda n: None if n == "nvim" else real(n)):
-            summary, _, _ = live.live_auto(self.display, label="x", workloads=["nvim-type"], startup_samples=0,
+            summary, _, _ = live.live_auto(self.display, note="x", workloads=["nvim-type"], startup_samples=0,
                                            out_dir=self.out_dir)
         self.assertEqual(summary["skipped"], ["nvim-type"])
         self.assertEqual(summary["w"], {})
@@ -188,13 +272,18 @@ class LiveAutoTest(XvfbFixture):
                "XTRP_T2_DISPLAY": self.display, "XTRP_FARM_TERMINAL": platform.tool("xfce4-terminal"),
                "DBUS_SESSION_BUS_ADDRESS": "disabled:"}
         with mock.patch.dict(os.environ, env):
-            summary, text, path = live.live_t2(self.display, label="T2 test", workloads=["shell-echo"],
+            summary, text, path = live.live_t2(self.display, note="test", workloads=["shell-echo"],
                                                startup_samples=0, out_dir=self.out_dir)
         with open(os.path.join(self.tmp, "bsub-args")) as f:
             args = f.read()
         self.assertTrue(args.startswith("-q short -R select[mem>1] -I env "), args)
         self.assertIn("DISPLAY=" + self.display, args)
-        self.assertEqual(summary["label"], "T2 test")
+        self.assertIn("--scenario", args)                 # the desktop's view of the scenario
+        label = summary["label"]
+        self.assertTrue(label.startswith("T2-same-host "), label)      # the stand-in ran the job right here
+        self.assertTrue(label.endswith(" %s test" % socket.gethostname()), label)
+        self.assertEqual(summary["host"], socket.gethostname())         # kept through the desktop-side scrub
+        self.assertEqual(summary["display"], self.display)
         self.assertNotIn("err", summary["w"]["shell-echo"])
         self.assertNotIn("farmnode7", text)
         self.assertNotIn("Job <42>", text)

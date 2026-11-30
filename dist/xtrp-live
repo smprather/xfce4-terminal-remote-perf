@@ -4,7 +4,7 @@
 #   dist/xtrp-live            T1: every test, terminal on this desktop
 #   dist/xtrp-live t2         T2: the same with the terminal on a farm node (bsub)
 #   dist/xtrp-live pack       rebuild ~/xtrp-results.tar.gz (every run also refreshes it)
-#   dist/xtrp-live --label X  T1 with a label of your choosing (any options of `live auto`)
+#   dist/xtrp-live --label X  T1 with a note added to its automatic label (any `live auto` option)
 #   dist/xtrp-live diag       any other xtrp command, as before
 set -eu
 

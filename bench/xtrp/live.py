@@ -41,6 +41,11 @@ _EXTS = ("MIT-SHM", "RENDER", "Composite", "DAMAGE", "XTEST", "GLX", "DRI3", "Pr
          "TIGERVNC")
 _LIB_RE = (("vte", 0, re.compile(r"libvte-2\.91\.so\.0\.(\d+)\.(\d+)")),
            ("gtk", 3, re.compile(r"libgtk-3\.so\.0\.(\d+)\.(\d+)")))
+_LIB_PATH_RE = {"vte": re.compile(r"(/\S*libvte-2\.91\.so\S*)"), "gtk": re.compile(r"(/\S*libgtk-3\.so\S*)")}
+_VERSION_PROBE = ("import ctypes, sys\n"
+                  "lib = ctypes.CDLL(sys.argv[1])\n"
+                  "print('.'.join(str(getattr(lib, '%s_get_%s_version' % (sys.argv[2], p))())"
+                  " for p in ('major', 'minor', 'micro')))\n")
 LIVE_SIZE, LIVE_FONT = "large", "dejavu"
 DEFAULT_OUT_DIR = os.path.join(os.path.expanduser("~"), "xtrp-results")
 _PASTE_START = '{"xtrp":'
@@ -95,8 +100,9 @@ def _cmdline(pid):
 
 
 def xserver_pid(display):
-    """pid of the local X server for `display` (Xvnc, Xorg, Xvfb, nxagent, etx*), or None."""
-    if not display or display.rsplit(":", 1)[0] not in ("", "unix"):
+    """pid of the local X server for `display` (Xvnc, Xorg, Xvfb, nxagent, etx*), or None. A TCP
+    display naming this machine (DISPLAY=<this host>:1) is looked up too."""
+    if not diag.display_is_local(display):
         return None
     number = display.rsplit(":", 1)[1].split(".")[0]
     found = []
@@ -111,7 +117,16 @@ def xserver_pid(display):
         if comm in _SERVER_COMMS or comm.startswith("etx"):
             if ":" + number in _cmdline(int(name)):
                 found.append(int(name))
+    if len(found) > 1:      # e.g. a container's server with the same number: keep the ones on our network
+        found = [pid for pid in found if _same_net_ns(pid)]
     return found[0] if len(found) == 1 else None
+
+
+def _same_net_ns(pid):
+    try:
+        return os.readlink("/proc/%d/ns/net" % pid) == os.readlink("/proc/self/ns/net")
+    except OSError:
+        return False
 
 
 def live_watch(display, window, seconds):
@@ -138,11 +153,12 @@ def _comm(pid):
         return None
 
 
-def scenario_label(display, info, server_comm=None, session=None):
-    """"T1|T2 <desktop> <remote tool>" from what is visible. T2 when $DISPLAY names another host;
-    then only the X server itself is consulted (the session variables would be the node's)."""
+def scenario_label(display, info, server_comm=None, session=None, local=False):
+    """"T1|T2 <desktop> <remote tool>" from what is visible. T2 when $DISPLAY is TCP and its server
+    is not `local` (running on this machine); then only the X server itself is consulted (the session
+    variables would be the node's)."""
     info = info or {}
-    t2 = diag.display_transport(display) == "tcp"
+    t2 = diag.display_transport(display) == "tcp" and not local
     wm = (info.get("wm_name") or "").lower()
     cur = "" if t2 else " ".join((session or {}).get(k) or "" for k in ("XDG_CURRENT_DESKTOP",
                                                                          "DESKTOP_SESSION")).lower()
@@ -177,7 +193,23 @@ def scenario_label(display, info, server_comm=None, session=None):
 
 
 def detect_label(display):
-    return scenario_label(display, xlat.info(display), _comm(xserver_pid(display)), os.environ)
+    pid = xserver_pid(display)
+    return scenario_label(display, xlat.info(display), _comm(pid), os.environ, local=pid is not None)
+
+
+def make_label(scenario, term, vte, host, note=None):
+    """The label every result carries: "<scenario> term-<version> vte-<version> <host>[ <note>]"."""
+    m = re.search(r"\d+\.\d+(?:\.\d+)?", term or "")
+    parts = [scenario, "term-" + (m.group(0) if m else "unknown"), "vte-" + (vte or "unknown"), host]
+    return " ".join(parts + ([note] if note else []))
+
+
+def final_label(label, local):
+    """`label`, except that a T2 run whose X server turns out to be on this machine (the farm job
+    landed on the desktop host itself) says so."""
+    if local and label.startswith("T2 "):
+        return "T2-same-host " + label[3:]
+    return label
 
 
 def live_build():
@@ -205,6 +237,37 @@ def _term_version(build, display):
     return lines[0] if lines else None
 
 
+def _ask_lib_version(path, prefix, environ):
+    """"<major>.<minor>.<micro>" from <prefix>_get_*_version() in the library file at `path`, loaded
+    in a separate python with the terminal's own environment (its library paths), else None."""
+    try:
+        r = subprocess.run([sys.executable, "-I", "-c", _VERSION_PROBE, path, prefix], env=environ,
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True,
+                           timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    v = r.stdout.strip()
+    return v if r.returncode == 0 and re.match(r"^\d+\.\d+\.\d+$", v) else None
+
+
+def versions_from_maps(maps, environ=None):
+    """{"vte": "0.52.4", "gtk": "3.22.30"} from a /proc/<pid>/maps text, asked of the mapped libraries
+    themselves: a file name can mislead (GTK's carries its interface age, not its micro version) or
+    say nothing (a shared install's flat copy, libvte-2.91.so.0). From the file name only when the
+    library cannot be asked."""
+    env = environ if environ is not None else dict(os.environ)
+    out = {}
+    for name, major, rx in _LIB_RE:
+        m = _LIB_PATH_RE[name].search(maps)
+        v = m and _ask_lib_version(m.group(1), name, env)
+        if not v:
+            m = rx.search(maps)
+            v = m and "%d.%d.%s" % (major, int(m.group(1)) // 100, m.group(2))
+        if v:
+            out[name] = v
+    return out
+
+
 def lib_versions(pid):
     """{"vte": "0.52.4", "gtk": "3.22.30"} as mapped by the running terminal `pid`."""
     try:
@@ -212,11 +275,28 @@ def lib_versions(pid):
             maps = f.read()
     except OSError:
         return {}
+    try:
+        with open("/proc/%d/environ" % pid, "rb") as f:
+            pairs = [kv.split(b"=", 1) for kv in f.read().split(b"\0") if b"=" in kv]
+        environ = {k.decode("utf-8", "replace"): v.decode("utf-8", "replace") for k, v in pairs}
+    except OSError:
+        environ = None
+    return versions_from_maps(maps, environ)
+
+
+def tool_versions():
+    """{"tmux": "tmux 3.3a", "nvim": "NVIM v0.9.5"}: the first line each prints, or None."""
     out = {}
-    for name, major, rx in _LIB_RE:
-        m = rx.search(maps)
-        if m:
-            out[name] = "%d.%d.%s" % (major, int(m.group(1)) // 100, m.group(2))
+    probes = {"tmux": workloads_mod.tmux_argv("xtrp-version", "-V"),
+              "nvim": [platform.tool("nvim") or "nvim", "--version"]}
+    for name, argv in sorted(probes.items()):
+        try:
+            r = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                               universal_newlines=True, timeout=10)
+            lines = r.stdout.strip().splitlines() if r.returncode == 0 else []
+        except (OSError, subprocess.TimeoutExpired):
+            lines = []
+        out[name] = lines[0] if lines else None
     return out
 
 
@@ -376,18 +456,25 @@ class _LiveServer(object):
         self.pid = xserver_pid(display)
 
 
-def live_auto(display, label=None, workloads=AUTO_WORKLOADS, iterations=1, n_bytes=None, startup_samples=5,
-              startup_env=None, out_dir=None, progress=None):
+def live_auto(display, scenario=None, note=None, workloads=AUTO_WORKLOADS, iterations=1, n_bytes=None,
+              startup_samples=5, startup_env=None, out_dir=None, progress=None):
     """Diag, terminal startup, then every workload in a new maximised terminal window, focus-guarded.
-    Returns (summary dict, paste text, path the paste was saved to). Ctrl-C keeps what was measured."""
+    Returns (summary dict, paste text, path the paste was saved to). Ctrl-C keeps what was measured.
+    The label is made here (make_label); `scenario` overrides the detected one, `note` is appended."""
     say = progress or (lambda msg: None)
     info = xlat.info(display)
     xs = _LiveServer(display)
     build = live_build()
-    summary = collections.OrderedDict([("xtrp", 1), ("label", label or detect_label(display)),
+    scenario = final_label(scenario or detect_label(display), xserver_pid(display) is not None)
+    host = socket.gethostname()
+    # host and display are kept as they are (the scrubber would hide them): runs get scattered over
+    # hosts and displays, and this is how they are told apart.
+    summary = collections.OrderedDict([("xtrp", 1), ("label", scenario), ("host", host), ("display", display),
                                        ("when", time.strftime("%Y-%m-%d %H:%M"))])
     env = env_summary(diag.collect(display))
     env["term"] = _term_version(build, display)
+    env["term_exe"] = build.exec_path
+    env.update(tool_versions())
     summary["env"] = env
     if startup_samples:
         say("startup: opening and closing a terminal window %d times" % startup_samples)
@@ -423,13 +510,16 @@ def live_auto(display, label=None, workloads=AUTO_WORKLOADS, iterations=1, n_byt
         say("interrupted: keeping what was measured")
     env["vte"], env["gtk"] = libs.get("vte"), libs.get("gtk")
     summary["w"] = collections.OrderedDict((w, summarize_records(r)) for w, r in recs.items() if r)
+    context = {"label": make_label(scenario, env["term"], env["vte"], host, note), "host": host,
+               "display": display}
     summary = diag.scrub(summary, keys=False)
+    summary.update(context)
     text, path = _save(summary, out_dir)
     return summary, text, path
 
 
-def live_t2(display, label=None, workloads=None, iterations=1, n_bytes=None, startup_samples=5, out_dir=None,
-            progress=None):
+def live_t2(display, scenario=None, note=None, workloads=None, iterations=1, n_bytes=None, startup_samples=5,
+            out_dir=None, progress=None):
     """T2 from the desktop: bsub `live auto` onto a farm node, its terminal displaying here.
 
     $XTRP_BSUB_ARGS: the user's bsub options (-I is added unless an -I* option is there);
@@ -437,8 +527,8 @@ def live_t2(display, label=None, workloads=None, iterations=1, n_bytes=None, sta
     uses (default <this host>:<display number>); $XTRP_BSUB: the submit command (default bsub).
     The node must see this bundle (and out_dir) at the same paths, as on a shared home."""
     say = progress or (lambda msg: None)
-    if label is None:
-        label = "T2" + detect_label(display)[2:]
+    if scenario is None:
+        scenario = "T2" + detect_label(display)[2:]     # the desktop session's view; the node adds its own
     out_dir = os.path.abspath(out_dir or DEFAULT_OUT_DIR)
     node_display = os.environ.get("XTRP_T2_DISPLAY") or "%s:%s" % (socket.gethostname(),
                                                                    display.rsplit(":", 1)[-1])
@@ -452,8 +542,10 @@ def live_t2(display, label=None, workloads=None, iterations=1, n_bytes=None, sta
     else:
         assigns.append("PYTHONPATH=" + root)
         cmd = [sys.executable, "-m", "xtrp"]
-    cmd += ["live", "auto", "--now", "--label", label, "--out-dir", os.path.join(out_dir, "farm-side"),
+    cmd += ["live", "auto", "--now", "--scenario", scenario, "--out-dir", os.path.join(out_dir, "farm-side"),
             "--startup-samples", str(startup_samples), "--iterations", str(iterations)]
+    if note:
+        cmd += ["--label", note]
     if n_bytes:
         cmd += ["--bytes", str(n_bytes)]
     for w in workloads or ():
@@ -469,6 +561,8 @@ def live_t2(display, label=None, workloads=None, iterations=1, n_bytes=None, sta
         sys.stderr.write(r.stdout)
         raise RuntimeError("the farm side returned no results (bsub exit status %d); its output is above"
                            % r.returncode)
+    context = {k: paste[k] for k in ("label", "host", "display") if k in paste}     # the node's, as recorded
     summary = diag.scrub(paste, keys=False)
+    summary.update(context)
     text, path = _save(summary, out_dir)
     return summary, text, path

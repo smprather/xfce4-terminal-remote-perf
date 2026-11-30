@@ -92,6 +92,30 @@ def display_transport(display):
     return "unix" if host in ("", "unix") else "tcp"
 
 
+def display_is_local(display):
+    """Whether DISPLAY's address is this machine's: a Unix socket, or TCP to one of its own addresses
+    (a shell startup file may set DISPLAY=<this host>:1 for farm jobs). None when DISPLAY is unset.
+    Loopback counts too, so ssh's forwarded localhost:10 is "local" here; callers that need the X
+    server itself to be here also look for its process."""
+    if not display:
+        return None
+    host = display.rsplit(":", 1)[0]
+    if host in ("", "unix", "localhost"):
+        return True
+    try:
+        addrs = socket.getaddrinfo(host.strip("[]"), None, 0, socket.SOCK_DGRAM)
+    except (OSError, UnicodeError):
+        return False
+    for family, _, _, _, addr in addrs:
+        try:
+            with socket.socket(family, socket.SOCK_DGRAM) as s:
+                s.bind((addr[0], 0) + tuple(addr[2:]))      # only this machine's own addresses bind
+            return True
+        except OSError:
+            continue
+    return False
+
+
 def _run(argv, display):
     env = platform.helper_env(display)
     # No bus: gsettings would otherwise autolaunch a dbus-daemon on the user's real desktop. Settings

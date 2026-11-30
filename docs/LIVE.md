@@ -28,18 +28,20 @@ In a terminal inside your desktop session (TigerVNC, NoMachine, or ETX):
 <clone>/dist/xtrp-live
 ```
 
-It first prints the scenario it detected, such as `T1 MATE TigerVNC`. If that
-is wrong, press Ctrl-C during the 5 s countdown and run it again with
-`--label "T1 MATE TigerVNC"`. Then keep your hands off the keyboard and mouse
-for about two minutes.
+It first prints what it detected: the scenario (such as `T1 MATE TigerVNC`),
+the host, and `DISPLAY`. Then keep your hands off the keyboard and mouse for
+about two minutes. You never need to label a run: each one labels itself with
+the scenario, the terminal's version, its VTE version, and the host, for
+example `T1 XFCE TigerVNC term-1.0.4 vte-0.52.4 <host>`. `--label <words>` adds
+a note to that, and `--scenario "T1 MATE TigerVNC"` overrides a wrong guess.
 
 Please do this once in each desktop session you use (GNOME Classic, MATE,
 XFCE) on each remote-desktop system you use (TigerVNC, NoMachine, ETX).
 
 If the desktop host has its own xfce4-terminal but the farm nodes use a
 different one, run T1 a second time with `XTRP_TERMINAL` set to the farm's
-terminal and `--label` ending in `farm-terminal`. That separates what the
-terminal build costs from what the farm hop costs.
+terminal. That separates what the terminal build costs from what the farm hop
+costs. The results record which terminal ran (version, VTE, GTK, and path).
 
 ## T2: the terminal runs on a farm node, displaying on the VM
 
@@ -87,12 +89,15 @@ on your PATH (for T2, that is what `XTRP_FARM_TERMINAL` sets on the node).
 Each run saves its results to `~/xtrp-results/<time>-<label>.json` (about
 2-3 KB, label inside) and then refreshes `~/xtrp-results.tar.gz`, one archive
 of every result saved so far (half a dozen runs come to roughly 5 KB). Send
-that one file back. To leave a run out (a wrong label, an aborted run), delete
+that one file back. To leave a run out (an aborted run, say), delete
 its `.json` and rebuild the archive with `<clone>/dist/xtrp-live pack`.
 
-Host names, user names, IP addresses, and site paths are replaced with
-`<host>`, `<user>`, `<ip>`, and `<path>`, and the archive records no file
-owner, but read the results before sending them anywhere.
+Run it wherever and as often as you like, then send the archive: every
+result records the host it ran on and its `DISPLAY` as they are, so scattered
+runs can be told apart. Everything else is scrubbed: user names, IP addresses,
+site paths, and any other mention of a host name become `<user>`, `<ip>`,
+`<path>`, and `<host>`, and the archive records no file owner. Read the results
+before sending them anywhere.
 
 ## Other commands
 

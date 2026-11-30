@@ -5,7 +5,7 @@ import unittest
 from unittest import mock
 
 from tests.xenv import XvfbFixture
-from xtrp.diag import collect, display_transport, scrub
+from xtrp.diag import collect, display_is_local, display_transport, scrub
 
 
 class ScrubTest(unittest.TestCase):
@@ -61,6 +61,14 @@ class ScrubTest(unittest.TestCase):
         for display, want in ((":0", "unix"), (":0.0", "unix"), ("unix:3", "unix"), ("A:2", "tcp"),
                               ("build7.eng.example.corp:3", "tcp"), ("localhost:10.0", "tcp"), ("", None)):
             self.assertEqual(display_transport(display), want, display)
+
+    def test_display_is_local_when_it_names_this_machine(self):
+        # A shell startup file may set DISPLAY=<this host>:1 so farm jobs can use it; that is TCP,
+        # but to this machine's own address.
+        self.assertIsNone(display_is_local(""))
+        for display in (":1", "unix:1", "localhost:10", "127.0.0.1:1", socket.gethostname() + ":1"):
+            self.assertTrue(display_is_local(display), display)
+        self.assertFalse(display_is_local("192.0.2.1:1"))      # TEST-NET-1: never this machine
 
 
 class CollectTest(XvfbFixture):

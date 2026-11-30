@@ -2,6 +2,7 @@
 
 import argparse
 import os
+import socket
 import sys
 import time
 
@@ -101,20 +102,22 @@ def _cmd_live_auto(args):
         sys.stderr.write("DISPLAY is not set: run this inside your desktop session\n")
         return 2
     workloads = args.workload or list(live.AUTO_WORKLOADS)
-    label = args.label or live.detect_label(display)
-    if args.what == "t2" and not args.label:
-        label = "T2" + label[2:]
+    scenario = args.scenario or live.detect_label(display)
+    if args.what == "t2" and not args.scenario:
+        scenario = "T2" + scenario[2:]
     minutes = max(1, int(round((len(workloads) * args.iterations * _AUTO_S_PER_WORKLOAD + 30) / 60.0)))
     say = lambda msg: (sys.stderr.write(msg + "\n"), sys.stderr.flush())
-    say("Measuring: %s   (wrong? Ctrl-C now and add --label \"...\")" % label)
     if args.what == "t2":
-        say("The terminal runs on a farm node (bsub) and opens its windows on this desktop.")
+        say("Measuring: %s. The terminal runs on a farm node (bsub) and opens its windows on DISPLAY=%s."
+            % (scenario, display))
+    else:
+        say("Measuring: %s on %s, DISPLAY=%s" % (scenario, socket.gethostname(), display))
     say("For about %d minute%s terminal windows will open, run tests, and close. Keep your hands off\n"
         "the keyboard and mouse. Keys ('a' and BackSpace only) go only to windows this opened."
         % (minutes, "" if minutes == 1 else "s"))
     if not args.now:
         _countdown(5)
-    kw = dict(label=label, workloads=workloads, iterations=args.iterations, n_bytes=args.bytes,
+    kw = dict(scenario=scenario, note=args.label, workloads=workloads, iterations=args.iterations, n_bytes=args.bytes,
               startup_samples=args.startup_samples, out_dir=args.out_dir, progress=say)
     try:
         if args.what == "t2":
@@ -252,7 +255,9 @@ def main(argv=None):
                        ("t2", "the same, with the terminal on a farm node (bsub) displaying here; set "
                               "XTRP_BSUB_ARGS, XTRP_FARM_TERMINAL, optionally XTRP_T2_DISPLAY")):
         q = live_sub.add_parser(what, help=text)
-        q.add_argument("--label", help="scenario name in the results (default: detected, e.g. T1 MATE TigerVNC)")
+        q.add_argument("--label", help="a note added to the automatic label (which already names the scenario, "
+                                       "terminal, VTE and host)")
+        q.add_argument("--scenario", help="override the detected scenario, e.g. \"T1 MATE TigerVNC\"")
         q.add_argument("--workload", action="append", choices=list(AUTO_WORKLOADS),
                        help="run only this workload (repeatable; default: all)")
         q.add_argument("--iterations", type=int, default=1)
