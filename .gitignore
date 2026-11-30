@@ -8,10 +8,13 @@
 /_build/
 /build-out/
 
-# Pinned upstream tarballs fetched by build/fetch-sources, and the copies of the wrap tarballs that
-# build/build-vte.sh puts where meson looks for them (both offline caches)
+# Pinned upstream tarballs fetched by build/fetch-sources; the copies of the wrap tarballs that
+# build/build-vte.sh puts where meson looks for them (subprojects/packagecache/); and the subprojects
+# meson unpacks from them. Upstream's subprojects/packagefiles/ is tracked.
 /build/cache/
-/vte/subprojects/packagecache/
+/vte/subprojects/*/
+!/vte/subprojects/packagefiles/
+/vte/subprojects/.wraplock
 
 # Raw harness output (summaries under results/summary/ are committed after scrubbing)
 /results/raw/
