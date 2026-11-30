@@ -13,11 +13,14 @@
 # You should have received a copy of the GNU Lesser General Public License
 # along with this library.  If not, see <https://www.gnu.org/licenses/>.
 
-[wrap-git]
-depth = 1
+# xfce4-terminal-remote-perf: a pinned tarball instead of a git clone, so builds run offline
+# (build/fetch-sources fetches it; build/build-vte.sh puts it in subprojects/packagecache/).
+[wrap-file]
+directory = fast_float-8.1.0
+source_url = https://github.com/fastfloat/fast_float/archive/refs/tags/v8.1.0.tar.gz
+source_filename = fast_float-8.1.0.tar.gz
+source_hash = 4bfabb5979716995090ce68dce83f88f99629bc17ae280eae79311c5340143e1
 patch_directory = fast_float
-revision = v8.1.0
-url = https://github.com/fastfloat/fast_float.git
 
 [provide]
 fast_float = fast_float_dep
