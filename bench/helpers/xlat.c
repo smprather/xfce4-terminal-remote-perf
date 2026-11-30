@@ -14,6 +14,7 @@
  *                                                      exit 2, sending nothing more, when not focused)
  *   xlat pointer --window W --script "move X Y; click B X Y; wheel up|down X Y"
  *                             (pixel offsets in W; moves the real pointer: test displays only)
+ *   xlat shot --window W --out FILE   (W as seen on screen, read from the root, as a binary PPM)
  * The display comes from $DISPLAY. Other failures exit 1.
  */
 #define _POSIX_C_SOURCE 200809L
@@ -625,6 +626,71 @@ static int mode_pointer(Display *dpy, Window w, const char *script)
     return 0;
 }
 
+static int mask_shift(unsigned long mask)
+{
+    int shift = 0;
+    while (mask && !(mask & 1UL)) {
+        mask >>= 1;
+        shift++;
+    }
+    return shift;
+}
+
+/* w's area of the root window (what is on screen, a compositor's output included), clipped to the
+ * screen, as a binary PPM. */
+static int mode_shot(Display *dpy, Window w, const char *out)
+{
+    Window root = DefaultRootWindow(dpy), child;
+    XWindowAttributes wa, ra;
+    XImage *img;
+    FILE *f;
+    int x, y, width, height, i, j, rs, gs, bs;
+    g_xerr = 0;
+    if (!XGetWindowAttributes(dpy, w, &wa) || g_xerr || !XGetWindowAttributes(dpy, root, &ra))
+        die("XGetWindowAttributes failed (bad window?)");
+    XTranslateCoordinates(dpy, w, root, 0, 0, &x, &y, &child);
+    width = wa.width;
+    height = wa.height;
+    if (x < 0) {
+        width += x;
+        x = 0;
+    }
+    if (y < 0) {
+        height += y;
+        y = 0;
+    }
+    if (x + width > ra.width)
+        width = ra.width - x;
+    if (y + height > ra.height)
+        height = ra.height - y;
+    if (width <= 0 || height <= 0)
+        die("window is off screen");
+    img = XGetImage(dpy, root, x, y, (unsigned)width, (unsigned)height, AllPlanes, ZPixmap);
+    if (!img)
+        die("XGetImage failed");
+    rs = mask_shift(img->red_mask);
+    gs = mask_shift(img->green_mask);
+    bs = mask_shift(img->blue_mask);
+    f = fopen(out, "wb");
+    if (!f)
+        die("cannot open the --out file");
+    fprintf(f, "P6\n%d %d\n255\n", width, height);
+    for (j = 0; j < height; j++) {
+        for (i = 0; i < width; i++) {
+            unsigned long p = XGetPixel(img, i, j);
+            unsigned char rgb[3] = {(unsigned char)((p & img->red_mask) >> rs),
+                                    (unsigned char)((p & img->green_mask) >> gs),
+                                    (unsigned char)((p & img->blue_mask) >> bs)};
+            fwrite(rgb, 1, 3, f);
+        }
+    }
+    if (fclose(f) != 0)
+        die("writing the --out file failed");
+    XDestroyImage(img);
+    printf("{\"width\":%d,\"height\":%d}\n", width, height);
+    return 0;
+}
+
 static long arg_long(const char *flag, const char *value)
 {
     char *end;
@@ -641,7 +707,7 @@ static long arg_long(const char *flag, const char *value)
 
 int main(int argc, char **argv)
 {
-    const char *mode, *title = NULL, *keys = NULL, *script = NULL;
+    const char *mode, *title = NULL, *keys = NULL, *script = NULL, *out = NULL;
     long window = 0, samples = 40, interval_ms = 120, timeout_ms = 2000;
     int require_focus = 0, verify = 0, i, rc;
     WatchArea region = {0, 0, 0, 0, 0};
@@ -649,7 +715,7 @@ int main(int argc, char **argv)
 
     setvbuf(stdout, NULL, _IOLBF, 0);
     if (argc < 2)
-        die("usage: xlat info|wait-window|focus|latency|damage|pick|geometry|fill|type|pointer [options]");
+        die("usage: xlat info|wait-window|focus|latency|damage|pick|geometry|fill|type|pointer|shot [options]");
     mode = argv[1];
     for (i = 2; i < argc; i++) {
         const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : NULL;
@@ -679,6 +745,11 @@ int main(int argc, char **argv)
             if (!v)
                 die("missing value for --script");
             script = v;
+            i++;
+        } else if (strcmp(a, "--out") == 0) {
+            if (!v)
+                die("missing value for --out");
+            out = v;
             i++;
         } else if (strcmp(a, "--require-focus") == 0) {
             require_focus = 1;
@@ -740,6 +811,10 @@ int main(int argc, char **argv)
         if (!window || !script)
             die("pointer needs --window and --script");
         rc = mode_pointer(dpy, (Window)window, script);
+    } else if (strcmp(mode, "shot") == 0) {
+        if (!window || !out)
+            die("shot needs --window and --out");
+        rc = mode_shot(dpy, (Window)window, out);
     } else {
         fprintf(stderr, "xlat: unknown mode %s\n", mode);
         rc = 1;

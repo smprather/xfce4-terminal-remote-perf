@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""Rendering checklist (spec section 8): screenshots of one build showing what a person looks at, to
+compare builds side by side by eye. Xvnc 1920x1080 with marco compositing, the terminal maximised in
+CaskaydiaCove Nerd Font Mono 12.
+    bench/container python3 bench/checklist <build> [item...]
+Writes results/raw/checklist/<build>/<item>.png. Items: see ITEMS."""
+import os
+import shutil
+import sys
+import tempfile
+import time
+import types
+
+BENCH = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, BENCH)
+
+from xtrp import platform, shots, workloads, xlat              # noqa: E402
+from xtrp.display import WindowManager, XServer                 # noqa: E402
+from xtrp.model import load_builds                              # noqa: E402
+from xtrp.terminal import Terminal                              # noqa: E402
+
+REPO = os.path.dirname(BENCH)
+UTF8_DEMO = os.path.join(REPO, "vte", "perf", "UTF-8-demo.txt")
+
+UNICODE = ("Latin   café naïve  Straße  Ångström\n"
+           "Greek   αβγδ Καλημέρα\n"
+           "Cyril   Привет, мир\n"
+           "CJK     日本語 中文 한국어 (double width)\n"
+           "Emoji   \U0001f600 \U0001f680 ✅ ❤️ \U0001f44d\U0001f3fd\n"
+           "Nerd          \n"
+           "Math    ∀x∈ℝ: x² ≥ 0  ∫₀¹ f(x)dx ≈ π\n")
+BOXES = ("┌────┬────┐  ╔════╦════╗  ╭────╮\n"
+         "│ ab │ cd │  ║ ab ║ cd ║  │ ab │\n"
+         "├────┼────┤  ╠════╬════╣  ╰────╯\n"
+         "│ ef │ gh │  ║ ef ║ gh ║\n"
+         "└────┴────┘  ╚════╩════╝\n\n"
+         "blocks  █▓▒░ ▀▄▌▐ ▁▂▃▄▅▆▇█\n"
+         "braille ⠁⠃⠇⠏⠟⠿⡿⣿\n")
+STYLES = r"""printf '\033[0mnormal  \033[1mbold\033[0m  \033[2mdim\033[0m  \033[3mitalic\033[0m  \033[1;3mbold italic\033[0m\n'
+printf '\033[4munderline\033[0m  \033[4:2mdouble\033[0m  \033[4:3mcurly\033[0m  \033[4:4mdotted\033[0m  \033[9mstrike\033[0m  \033[7mreverse\033[0m\n'
+for c in 0 1 2 3 4 5 6 7; do printf '\033[3%sm fg%s \033[0m' $c $c; done; printf '\n'
+for c in 0 1 2 3 4 5 6 7; do printf '\033[4%sm bg%s \033[0m' $c $c; done; printf '\n'
+i=16; while [ $i -lt 232 ]; do printf '\033[48;5;%sm  ' $i; i=$((i + 1)); done; printf '\033[0m\n'
+i=0; while [ $i -lt 128 ]; do printf '\033[48;2;%s;%s;200m ' $((i * 2)) $((255 - i * 2)); i=$((i + 1)); done; printf '\033[0m\n'
+"""
+
+
+def _keep(cmd):
+    """`cmd`, then stay alive so the window stays open."""
+    return ["sh", "-c", cmd + "; exec sleep 600"]
+
+
+def items(work, sock):
+    """{name: (argv, keys to type after start or None)}. `sock` is the private tmux socket."""
+    with open(os.path.join(work, "unicode.txt"), "w", encoding="utf-8") as f:
+        f.write(UNICODE)
+    with open(os.path.join(work, "boxes.txt"), "w", encoding="utf-8") as f:
+        f.write(BOXES)
+    with open(os.path.join(work, "styles.sh"), "w") as f:
+        f.write(STYLES)
+    source = os.path.join(work, "sample.c")
+    with open(source, "w") as f:
+        f.write(workloads.gen_source_file())
+    nvim = platform.tool("nvim") or "nvim"
+    mux = ["env", "TMUX_TMPDIR=" + work] + workloads.tmux_argv(
+        sock, "-f", "/dev/null", "new-session", "sh -c 'cat %s; exec sleep 600'" % UTF8_DEMO, ";",
+        "split-window", "-h", "less %s" % UTF8_DEMO)
+    out = {
+        "nvim": ([nvim, "-u", "NONE", "-i", "NONE", "-n", "-c", "set termguicolors number", "-c", "syntax on",
+                  "-c", "colorscheme habamax", "-c", "vsplit", source], None),
+        "tmux": (mux, ["ctrl+b", "bracketleft", "Up", "Up", "Up"]),
+        "less": (["less", UTF8_DEMO], None),
+        "unicode": (_keep("cat %s/unicode.txt" % work), None),
+        "boxes": (_keep("cat %s/boxes.txt" % work), None),
+        "styles": (_keep("sh %s/styles.sh" % work), None),
+        "scrollback": (_keep("seq -f 'scrollback line %g' 1 1000"), ["shift+Prior"] * 12),
+    }
+    if platform.tool("htop"):
+        out["htop"] = (["htop"], None)
+    return out
+
+
+def main(argv):
+    if not argv:
+        print(__doc__)
+        return 2
+    build = load_builds()[argv[0]]
+    out_dir = os.path.join(REPO, "results", "raw", "checklist", argv[0])
+    os.makedirs(out_dir, exist_ok=True)
+    work = tempfile.mkdtemp(prefix="xtrp-checklist-")
+    sock = "xtrp-checklist-%d" % os.getpid()
+    try:
+        todo = items(work, sock)
+        wanted = argv[1:] or list(todo)
+        with XServer("xvnc", 1920, 1080, 24) as xs, WindowManager("marco-comp", xs.display):
+            for name in wanted:
+                cmd, keys = todo[name]
+                term = Terminal(build, xs.display, "large", "caskaydia", cmd, os.path.join(work, name))
+                os.makedirs(term.workdir, exist_ok=True)
+                term.start()
+                try:
+                    time.sleep(1.5)
+                    if keys:
+                        xlat.focus(xs.display, term.window)
+                        time.sleep(0.3)
+                        xlat.type_keys(xs.display, term.window, keys)
+                    time.sleep(2.0)
+                    ppm = os.path.join(work, name + ".ppm")
+                    xlat.shot(xs.display, term.window, ppm)
+                    shots.ppm_to_png(ppm, os.path.join(out_dir, name + ".png"))
+                    print("%s: %s" % (name, os.path.join(out_dir, name + ".png")))
+                finally:
+                    term.stop()
+    finally:
+        workloads.cleanup(types.SimpleNamespace(workdir=work, tmux_socket=sock))   # our private server only
+        shutil.rmtree(work, ignore_errors=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

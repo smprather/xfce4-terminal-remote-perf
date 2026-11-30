@@ -127,6 +127,12 @@ def pointer(display, window, script):
     run_json(["pointer", "--window", window, "--script", script], display, 10.0)
 
 
+def shot(display, window, path):
+    """Write `window` as it appears on screen to `path` (binary PPM); returns (width, height)."""
+    rec = run_json(["shot", "--window", window, "--out", path], display, 30.0)[0]
+    return rec["width"], rec["height"]
+
+
 def geometry(display, window):
     """{"x", "y", "width", "height", "root_width", "root_height"} of `window` (x, y on the root)."""
     return run_json(["geometry", "--window", window], display, 5.0)[0]

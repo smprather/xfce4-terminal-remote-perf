@@ -1,11 +1,13 @@
 import json
+import os
 import signal
+import struct
 import subprocess
 import time
 import unittest
 
 from tests.xenv import XvfbFixture
-from xtrp import platform, xlat
+from xtrp import platform, shots, xlat
 
 
 class XlatTest(XvfbFixture):
@@ -56,6 +58,23 @@ class XlatTest(XvfbFixture):
         with self.assertRaises(xlat.NotFocusedError):
             xlat.latency(self.display, win, samples=3, require_focus=True)
         self.assertEqual(self.stop_testwin(win)["keys"], 0)
+
+    def test_shot_writes_the_window_as_seen_on_screen(self):
+        win = self.start_testwin(title="shot", delay_ms=0, rect="10x10")
+        g = xlat.geometry(self.display, win)
+        ppm = os.path.join(self.tmp, "shot.ppm")
+        self.assertEqual(xlat.shot(self.display, win, ppm), (g["width"], g["height"]))
+        with open(ppm, "rb") as f:
+            data = f.read()
+        header = ("P6\n%d %d\n255\n" % (g["width"], g["height"])).encode("ascii")
+        self.assertTrue(data.startswith(header), data[:20])
+        self.assertEqual(len(data), len(header) + 3 * g["width"] * g["height"])
+        png = os.path.join(self.tmp, "shot.png")
+        shots.ppm_to_png(ppm, png)
+        with open(png, "rb") as f:
+            head = f.read(24)
+        self.assertEqual(head[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertEqual(struct.unpack(">II", head[16:24]), (g["width"], g["height"]))
 
     def test_geometry_and_fill_screen(self):
         win = self.start_testwin(title="geo", delay_ms=0, rect="10x10")
