@@ -18,7 +18,8 @@ sh <dir>/xtrp-live
 
 Wherever this document says `<clone>/dist/xtrp-live`, use `sh <dir>/xtrp-live`.
 To test an xfce4-terminal that is not on your PATH, set `XTRP_TERMINAL` (see
-below).
+below). For the new build (`--candidate`, below), copy `dist/xtrp-candidate.tar.gz`
+into the same directory too.
 
 ## T1: the terminal runs on the remote-desktop VM
 
@@ -68,6 +69,22 @@ Any run inside an LSF job counts as T2 (it reads LSF's job variables) and
 records the job's queue and submission host. So submitting it yourself works
 too, as `bsub <options> <clone>/dist/xtrp-live`, as long as `DISPLAY` names this
 desktop (`<host>:<n>`) and `XTRP_TERMINAL` points at the farm's terminal.
+
+## The new build: `--candidate`
+
+`dist/xtrp-candidate.tar.gz` is the build under test: xfce4-terminal 1.0.4 on
+VTE 0.84.2, built for EL8 and running on EL8 and EL9 from wherever it is
+unpacked. Add `--candidate` to any run to test it instead of your installed
+terminal:
+
+```sh
+<clone>/dist/xtrp-live --candidate
+<clone>/dist/xtrp-live t2 --candidate
+```
+
+It is unpacked into `~/.cache/xtrp-candidate`, and its labels say
+`vte-0.84.2`, so runs of the two builds are told apart automatically. Please
+run each scenario once without and once with `--candidate`.
 
 ## What it does to your desktop
 

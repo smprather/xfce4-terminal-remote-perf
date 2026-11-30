@@ -6,9 +6,39 @@
 #   dist/xtrp-live pack       rebuild ~/xtrp-results.tar.gz (every run also refreshes it)
 #   dist/xtrp-live --label X  T1 with a note added to its automatic label (any `live auto` option)
 #   dist/xtrp-live diag       any other xtrp command, as before
+# Add --candidate (to T1 or t2) to test the new build in xtrp-candidate.tar.gz instead of the
+# installed terminal; it is unpacked into ~/.cache/xtrp-candidate the same way.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd -P)
+
+candidate=0
+i=$#
+while [ "$i" -gt 0 ]; do
+    a=$1
+    shift
+    if [ "$a" = --candidate ]; then
+        candidate=1
+    else
+        set -- "$@" "$a"
+    fi
+    i=$((i - 1))
+done
+if [ "$candidate" = 1 ]; then
+    ctarball="$here/xtrp-candidate.tar.gz"
+    cbase="${XDG_CACHE_HOME:-$HOME/.cache}/xtrp-candidate"
+    csum=$(cksum < "$ctarball" | cut -d ' ' -f 1)
+    cdest="$cbase/$csum"
+    if [ ! -x "$cdest/xtrp-candidate/bin/xfce4-terminal" ]; then
+        rm -rf "$cbase"
+        mkdir -p "$cdest"
+        tar -C "$cdest" -xzf "$ctarball"
+    fi
+    # T1 runs XTRP_TERMINAL; t2 hands XTRP_FARM_TERMINAL to the farm node (the home is shared).
+    XTRP_TERMINAL="$cdest/xtrp-candidate/bin/xfce4-terminal"
+    XTRP_FARM_TERMINAL="$XTRP_TERMINAL"
+    export XTRP_TERMINAL XTRP_FARM_TERMINAL
+fi
 tarball="$here/xtrp-live.tar.gz"
 base="${XDG_CACHE_HOME:-$HOME/.cache}/xtrp-live"
 sum=$(cksum < "$tarball" | cut -d ' ' -f 1)

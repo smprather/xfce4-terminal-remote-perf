@@ -7,11 +7,12 @@ import tempfile
 import unittest
 
 from tests.xenv import XvfbFixture
-from xtrp import platform
+from xtrp import diag, platform
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 BUNDLE = os.path.join(REPO, "dist", "xtrp-live.tar.gz")
 LAUNCHER = os.path.join(REPO, "dist", "xtrp-live")
+CANDIDATE = os.path.join(REPO, "dist", "xtrp-candidate.tar.gz")
 
 
 class BundleTest(XvfbFixture):
@@ -70,6 +71,25 @@ class BundleTest(XvfbFixture):
         r = subprocess.run(["sh", LAUNCHER, "pack", "--out-dir", out], env=env, stdout=subprocess.PIPE,
                            stderr=subprocess.PIPE, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr.decode()[-1000:])
+
+    def test_launcher_runs_the_candidate_from_its_cache(self):
+        # `--candidate` runs Plan 2's build (dist/xtrp-candidate.tar.gz) instead of the installed
+        # terminal, unpacked into the user's cache: so it must work from wherever it lands.
+        if not os.path.exists(CANDIDATE):
+            raise unittest.SkipTest("no dist/xtrp-candidate.tar.gz (build/make-candidate-bundle)")
+        cache = os.path.join(self.tmp, "cache")
+        env = dict(platform.plain_env(), DISPLAY=self.display, HOME=self.tmp, XDG_CACHE_HOME=cache,
+                   DBUS_SESSION_BUS_ADDRESS="disabled:")
+        r = subprocess.run([LAUNCHER, "--candidate", "--workload", "shell-echo", "--startup-samples", "1", "--now",
+                            "--out-dir", os.path.join(self.tmp, "out")],
+                           env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=300)
+        self.assertEqual(r.returncode, 0, r.stderr.decode()[-2000:])
+        d = json.loads(r.stdout.decode())
+        self.assertEqual(d["env"]["vte"], "0.84.2")
+        cached = diag.scrub(os.path.join(cache, "xtrp-candidate") + os.sep)   # as the result records it
+        self.assertTrue(d["env"]["term_exe"].startswith(cached), (d["env"]["term_exe"], cached))
+        self.assertIn(" vte-0.84.2 ", d["label"])
+        self.assertNotIn("err", d["w"]["shell-echo"], d)
 
 
 if __name__ == "__main__":

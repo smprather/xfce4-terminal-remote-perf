@@ -1,0 +1,28 @@
+#!/bin/sh
+# dist/xtrp-candidate.tar.gz: Plan 2's candidate (xfce4-terminal 1.0.4 on the private VTE 0.84.2) for
+# live runs on the user's VMs, which get files only through git. Stripped, and relocatable: the
+# terminal finds its libvte through RUNPATH=$ORIGIN/..., and its UI is compiled in.
+#   build/container build/make-candidate-bundle
+set -eu
+
+root=$(cd "$(dirname "$0")/.." && pwd -P)
+src="$root/build-out/el8/root"
+if [ ! -x "$src/bin/xfce4-terminal" ]; then
+    echo "make-candidate-bundle: build first (build/container build/build-all.sh)" >&2
+    exit 1
+fi
+
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+dst="$stage/xtrp-candidate"
+mkdir -p "$dst/bin" "$dst/lib64/xfce4-terminal" "$dst/share/xfce4/terminal"
+cp "$src/bin/xfce4-terminal" "$dst/bin/"
+cp "$src/lib64/xfce4-terminal/libvte-2.91.so.0.8400.2" "$dst/lib64/xfce4-terminal/"
+ln -s libvte-2.91.so.0.8400.2 "$dst/lib64/xfce4-terminal/libvte-2.91.so.0"
+cp -r "$src/share/xfce4/terminal/colorschemes" "$dst/share/xfce4/terminal/"
+strip --strip-unneeded "$dst/bin/xfce4-terminal" "$dst/lib64/xfce4-terminal/libvte-2.91.so.0.8400.2"
+
+mkdir -p "$root/dist"
+tar -C "$stage" --owner=0 --group=0 --numeric-owner -czf "$root/dist/xtrp-candidate.tar.gz.tmp" xtrp-candidate
+mv -f "$root/dist/xtrp-candidate.tar.gz.tmp" "$root/dist/xtrp-candidate.tar.gz"
+echo "dist/xtrp-candidate.tar.gz: $(wc -c <"$root/dist/xtrp-candidate.tar.gz") bytes"
