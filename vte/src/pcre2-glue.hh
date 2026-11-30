@@ -21,6 +21,12 @@
 #include <pcre2.h>
 #include <cstdint>
 
+/* xfce4-terminal-remote-perf: PCRE2 10.32 (EL8) predates this 10.35 flag. VTE only uses it to
+ * reject it from vte_regex_substitute()'s flags, so its upstream value is all it needs. */
+#ifndef PCRE2_SUBSTITUTE_MATCHED
+#define PCRE2_SUBSTITUTE_MATCHED 0x00010000u
+#endif
+
 /* Assert compatibility of PCRE2 and GLib types */
 static_assert(sizeof(PCRE2_UCHAR8) == sizeof (uint8_t), "PCRE2_UCHAR2 has wrong size");
 static_assert(sizeof(PCRE2_SIZE) == sizeof (size_t), "PCRE2_SIZE has wrong size");

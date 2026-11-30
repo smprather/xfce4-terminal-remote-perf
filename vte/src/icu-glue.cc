@@ -168,7 +168,12 @@ clone_icu_converter(UConverter* other,
         }
 
         err.reset();
+#if U_ICU_VERSION_MAJOR_NUM >= 71
         auto converter = std::shared_ptr<UConverter>{ucnv_clone(other, err), &ucnv_close};
+#else
+        /* xfce4-terminal-remote-perf: ICU 60 (EL8) has only the older equivalent of ucnv_clone. */
+        auto converter = std::shared_ptr<UConverter>{ucnv_safeClone(other, nullptr, nullptr, err), &ucnv_close};
+#endif
         if (err.isFailure()) {
                 g_set_error(error, G_CONVERT_ERROR, G_CONVERT_ERROR_NO_CONVERSION,
                             "Failed to clone converter for charset \"%s\": %s",
