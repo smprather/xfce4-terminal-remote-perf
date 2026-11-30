@@ -1,0 +1,63 @@
+#!/bin/sh
+# Smoke-test the el8 candidate (build-out/el8/root) on stock AlmaLinux images with only runtime
+# packages installed: it must find its private libvte, have no missing library, print its version,
+# and run a command in a window on Xvfb. The build tree is mounted read-only at the path it was built
+# for. Needs network (dnf).
+#   build/clean-room-check [image...]        default: almalinux:8.10 almalinux:9
+# Prints PASS/FAIL per image and exits 1 if any failed; logs go to build-out/clean-room/.
+set -u
+
+root=$(cd "$(dirname "$0")/.." && pwd -P)
+prefix="$root/build-out/el8/root"
+if [ ! -x "$prefix/bin/xfce4-terminal" ]; then
+    echo "clean-room-check: build first (build/container build/build-all.sh)" >&2
+    exit 2
+fi
+logs="$root/build-out/clean-room"
+mkdir -p "$logs"
+
+inner='
+set -e
+. /etc/os-release
+dnf -y -q install dnf-plugins-core epel-release >/dev/null
+case "$VERSION_ID" in
+    8*) dnf config-manager --set-enabled powertools ;;
+    *) dnf config-manager --set-enabled crb ;;
+esac
+dnf -y -q install gtk3 libxfce4ui xfconf xorg-x11-server-Xvfb dejavu-sans-mono-fonts dbus-daemon >/dev/null
+echo "$PRETTY_NAME; gtk3 $(rpm -q --qf "%{VERSION}" gtk3), glib2 $(rpm -q --qf "%{VERSION}" glib2)"
+
+t=/work/build-out/el8/root/bin/xfce4-terminal
+ldd "$t" | grep -E "libvte-2.91.so.0 => /work/build-out/el8/root/(bin/\.\./)?lib64/xfce4-terminal/" \
+    || { echo "libvte is not the private one:"; ldd "$t"; exit 1; }
+if ldd "$t" | grep "not found"; then
+    exit 1
+fi
+"$t" --version | head -n 1
+
+Xvfb :7 -nolisten tcp >/tmp/xvfb.log 2>&1 &
+i=0
+until [ -e /tmp/.X11-unix/X7 ] || [ $i -ge 50 ]; do sleep 0.2; i=$((i + 1)); done
+DISPLAY=:7 dbus-run-session -- "$t" --disable-server -x sh -c "echo ok >/tmp/ok; sleep 2" >/tmp/term.log 2>&1 &
+i=0
+until [ -f /tmp/ok ] || [ $i -ge 100 ]; do sleep 0.2; i=$((i + 1)); done
+if [ ! -f /tmp/ok ]; then
+    echo "the terminal never ran its command:"
+    cat /tmp/term.log
+    exit 1
+fi
+echo "the terminal ran a command in its window"
+'
+
+status=0
+for image in ${*:-almalinux:8.10 almalinux:9}; do
+    log="$logs/$(echo "$image" | tr ':/' '__').log"
+    if docker run --rm -v "$prefix:/work/build-out/el8/root:ro" "$image" sh -c "$inner" >"$log" 2>&1; then
+        echo "$image: PASS ($(grep -m 1 '; gtk3 ' "$log"))"
+    else
+        echo "$image: FAIL (log: $log)"
+        tail -n 15 "$log" | sed 's/^/    /'
+        status=1
+    fi
+done
+exit $status
