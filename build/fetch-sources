@@ -1,0 +1,30 @@
+#!/bin/sh
+# Download the pinned upstream tarballs listed in build/sources.txt into build/cache/, then check
+# every one against its sha256 in SHA256SUMS. This is the only networked step of the build: the
+# container builds run offline from the cache. A re-run downloads only what is missing.
+#   build/fetch-sources        exit 1 if any file is missing a pin or fails its check
+set -eu
+
+root=$(cd "$(dirname "$0")/.." && pwd -P)
+cache="$root/build/cache"
+mkdir -p "$cache"
+
+status=0
+while read -r file url; do
+    case "$file" in
+        "" | "#"*) continue ;;
+    esac
+    if [ ! -f "$cache/$file" ]; then
+        echo "fetching $file"
+        curl -fsSL --retry 3 -o "$cache/$file.part" "$url" </dev/null
+        mv "$cache/$file.part" "$cache/$file"
+    fi
+    pin=$(awk -v f="$file" '$2 == f' "$root/SHA256SUMS")
+    if [ -z "$pin" ]; then
+        echo "$file: no pin in SHA256SUMS" >&2
+        status=1
+        continue
+    fi
+    (cd "$cache" && printf '%s\n' "$pin" | sha256sum -c -) || status=1
+done <"$root/build/sources.txt"
+exit $status
