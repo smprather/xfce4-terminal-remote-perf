@@ -26,6 +26,20 @@ def _cmd_run(args):
     return 0
 
 
+def _cmd_artifacts(args):
+    from xtrp import artifacts
+    status = 0
+    for path in args.files:
+        problems = artifacts.check(path, runpath=args.runpath, private_needed=tuple(args.private))
+        for p in problems:
+            print("%s: %s" % (path, p))
+        if problems:
+            status = 1
+        else:
+            print("%s: ok" % path)
+    return status
+
+
 def _cmd_report(args):
     from xtrp import report
     from xtrp.model import load_records
@@ -233,6 +247,13 @@ def main(argv=None):
     p.add_argument("--cross-platform", action="store_true",
                    help="compare records from different platforms (informational, never flags)")
     p.set_defaults(func=_cmd_report)
+
+    p = sub.add_parser("artifacts", help="check built ELF files against EL8 (symbol floors, RUNPATH, private libs)")
+    p.add_argument("files", nargs="+")
+    p.add_argument("--runpath", help="the RUNPATH each file must have, e.g. '$ORIGIN/../lib64/xfce4-terminal'")
+    p.add_argument("--private", action="append", default=[], metavar="SONAME",
+                   help="a library each file must need and find in its RUNPATH (repeatable)")
+    p.set_defaults(func=_cmd_artifacts)
 
     p = sub.add_parser("diag", help="scrubbed diagnostics for the display in $DISPLAY")
     p.add_argument("--out", help="write JSON here instead of stdout")
