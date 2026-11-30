@@ -37,8 +37,12 @@ py_req_version            = '3.7'
 
 # Version requirements
 
-gtk3_req_version          = '3.24.0'
-gtk3_min_req_version      = '3.24'
+# xfce4-terminal-remote-perf: GTK 3.22 (EL8) and GLib 2.56 (EL8) instead of upstream's 3.24 and 2.72.
+# The code that needs the newer toolkits is guarded by GTK_CHECK_VERSION(3, 24, 0) and
+# GLIB_CHECK_VERSION(2, 72, 0), with GTK 3.22 / GLib 2.56 fallbacks, so newer toolkits still build
+# exactly upstream's code.
+gtk3_req_version          = '3.22.0'
+gtk3_min_req_version      = '3.22'
 gtk3_max_allowed_version  = '3.24'
 
 gtk4_req_version          = '4.14.0'
@@ -49,10 +53,10 @@ cairo_gobject_req_version = '1.0'
 cairo_req_version         = '1.0'
 fmt_req_version           = '11.0.0'
 fribidi_req_version       = '1.0.0'
-gio_req_version           = '2.72.0'
+gio_req_version           = '2.56.0'
 glib_max_allowed_version  = '2.72'
-glib_min_req_version      = '2.72'
-glib_req_version          = '2.72.0'
+glib_min_req_version      = '2.56'
+glib_req_version          = '2.56.0'
 gnutls_req_version        = '3.2.7'
 icu_uc_req_version        = '4.8'
 liblz4_req_version        = '1.9'
