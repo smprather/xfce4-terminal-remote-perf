@@ -10,6 +10,10 @@
  *   xlat pick
  *   xlat geometry --window W  (position on the root, size, and the root's size)
  *   xlat fill --window W      (move to 0,0 and resize to the whole root; for the no-WM case)
+ *   xlat type --window W --keys a,shift+a,ctrl+c,F5   (X keysym names; modifiers shift ctrl alt altgr;
+ *                                                      exit 2, sending nothing more, when not focused)
+ *   xlat pointer --window W --script "move X Y; click B X Y; wheel up|down X Y"
+ *                             (pixel offsets in W; moves the real pointer: test displays only)
  * The display comes from $DISPLAY. Other failures exit 1.
  */
 #define _POSIX_C_SOURCE 200809L
@@ -512,6 +516,115 @@ static int mode_pick(Display *dpy)
     return 0;
 }
 
+static KeyCode keycode_for(Display *dpy, const char *name)
+{
+    KeySym sym = XStringToKeysym(name);
+    KeyCode kc = sym == NoSymbol ? 0 : XKeysymToKeycode(dpy, sym);
+    if (!kc) {
+        fprintf(stderr, "xlat: no key for keysym %s\n", name);
+        exit(1);
+    }
+    return kc;
+}
+
+static const char *modifier_keysym(const char *name)
+{
+    if (strcmp(name, "shift") == 0)
+        return "Shift_L";
+    if (strcmp(name, "ctrl") == 0)
+        return "Control_L";
+    if (strcmp(name, "alt") == 0)
+        return "Alt_L";
+    if (strcmp(name, "altgr") == 0)
+        return "ISO_Level3_Shift";
+    fprintf(stderr, "xlat: unknown modifier %s\n", name);
+    exit(1);
+}
+
+/* Each comma-separated key: its "+"-joined modifiers down, the key down and up, the modifiers up in
+ * reverse; 30 ms apart. Focus is checked before every key. */
+static int mode_type(Display *dpy, Window w, const char *keys)
+{
+    char *list = strdup(keys), *item, *save = NULL;
+    long sent = 0;
+    if (!list)
+        die("out of memory");
+    for (item = strtok_r(list, ",", &save); item; item = strtok_r(NULL, ",", &save)) {
+        KeyCode mods[4], kc;
+        int nmods = 0, i;
+        char *key = strrchr(item, '+'), *part, *psave = NULL;
+        if (key) {
+            *key++ = '\0';
+            for (part = strtok_r(item, "+", &psave); part; part = strtok_r(NULL, "+", &psave)) {
+                if (nmods == 4)
+                    die("too many modifiers");
+                mods[nmods++] = keycode_for(dpy, modifier_keysym(part));
+            }
+        } else {
+            key = item;
+        }
+        kc = keycode_for(dpy, key);
+        if (!has_focus(dpy, w)) {
+            printf("{\"error\":\"not-focused\",\"sent\":%ld}\n", sent);
+            free(list);
+            return 2;
+        }
+        for (i = 0; i < nmods; i++)
+            XTestFakeKeyEvent(dpy, mods[i], True, CurrentTime);
+        XTestFakeKeyEvent(dpy, kc, True, CurrentTime);
+        XTestFakeKeyEvent(dpy, kc, False, CurrentTime);
+        for (i = nmods - 1; i >= 0; i--)
+            XTestFakeKeyEvent(dpy, mods[i], False, CurrentTime);
+        XSync(dpy, False);
+        sent++;
+        sleep_ns(30000000LL);
+    }
+    free(list);
+    printf("{\"sent\":%ld}\n", sent);
+    return 0;
+}
+
+/* Semicolon-separated pointer actions at pixel offsets in w, 30 ms apart. */
+static int mode_pointer(Display *dpy, Window w, const char *script)
+{
+    char *list = strdup(script), *act, *save = NULL, dir[8];
+    Window root = DefaultRootWindow(dpy), child;
+    long done = 0;
+    if (!list)
+        die("out of memory");
+    for (act = strtok_r(list, ";", &save); act; act = strtok_r(NULL, ";", &save)) {
+        int x, y, b, rx, ry, button = 0;
+        if (sscanf(act, " move %d %d", &x, &y) == 2) {
+            button = 0;
+        } else if (sscanf(act, " click %d %d %d", &b, &x, &y) == 3 && b >= 1 && b <= 3) {
+            button = b;
+        } else if (sscanf(act, " wheel %7s %d %d", dir, &x, &y) == 3 &&
+                   (strcmp(dir, "up") == 0 || strcmp(dir, "down") == 0)) {
+            button = strcmp(dir, "up") == 0 ? 4 : 5;
+        } else {
+            fprintf(stderr, "xlat: bad pointer action: %s\n", act);
+            free(list);
+            return 1;
+        }
+        g_xerr = 0;
+        if (!XTranslateCoordinates(dpy, w, root, x, y, &rx, &ry, &child) || g_xerr)
+            die("XTranslateCoordinates failed (bad window?)");
+        XTestFakeMotionEvent(dpy, DefaultScreen(dpy), rx, ry, CurrentTime);
+        XSync(dpy, False);
+        if (button) {
+            sleep_ns(30000000LL);
+            XTestFakeButtonEvent(dpy, (unsigned)button, True, CurrentTime);
+            XTestFakeButtonEvent(dpy, (unsigned)button, False, CurrentTime);
+            XSync(dpy, False);
+        }
+        done++;
+        sleep_ns(30000000LL);
+    }
+    free(list);
+    printf("{\"done\":%ld}\n", done);
+    return 0;
+}
+
 static long arg_long(const char *flag, const char *value)
 {
     char *end;
@@ -528,7 +641,7 @@ static long arg_long(const char *flag, const char *value)
 
 int main(int argc, char **argv)
 {
-    const char *mode, *title = NULL;
+    const char *mode, *title = NULL, *keys = NULL, *script = NULL;
     long window = 0, samples = 40, interval_ms = 120, timeout_ms = 2000;
     int require_focus = 0, verify = 0, i, rc;
     WatchArea region = {0, 0, 0, 0, 0};
@@ -536,7 +649,7 @@ int main(int argc, char **argv)
 
     setvbuf(stdout, NULL, _IOLBF, 0);
     if (argc < 2)
-        die("usage: xlat info|wait-window|focus|latency|damage|pick|geometry|fill [options]");
+        die("usage: xlat info|wait-window|focus|latency|damage|pick|geometry|fill|type|pointer [options]");
     mode = argv[1];
     for (i = 2; i < argc; i++) {
         const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : NULL;
@@ -556,6 +669,16 @@ int main(int argc, char **argv)
             if (!v)
                 die("missing value for --title");
             title = v;
+            i++;
+        } else if (strcmp(a, "--keys") == 0) {
+            if (!v)
+                die("missing value for --keys");
+            keys = v;
+            i++;
+        } else if (strcmp(a, "--script") == 0) {
+            if (!v)
+                die("missing value for --script");
+            script = v;
             i++;
         } else if (strcmp(a, "--require-focus") == 0) {
             require_focus = 1;
@@ -609,6 +732,14 @@ int main(int argc, char **argv)
         if (!window)
             die("fill needs --window");
         rc = mode_fill(dpy, (Window)window);
+    } else if (strcmp(mode, "type") == 0) {
+        if (!window || !keys)
+            die("type needs --window and --keys");
+        rc = mode_type(dpy, (Window)window, keys);
+    } else if (strcmp(mode, "pointer") == 0) {
+        if (!window || !script)
+            die("pointer needs --window and --script");
+        rc = mode_pointer(dpy, (Window)window, script);
     } else {
         fprintf(stderr, "xlat: unknown mode %s\n", mode);
         rc = 1;

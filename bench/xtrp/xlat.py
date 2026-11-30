@@ -109,6 +109,24 @@ def focus(display, window):
     run_json(["focus", "--window", window], display, 5.0)
 
 
+def type_keys(display, window, keys):
+    """Type `keys` (X keysym names with "shift+", "ctrl+", "alt+", "altgr+" modifiers) into `window`,
+    which must keep focus throughout; returns how many were sent. NotFocusedError when it lacks focus."""
+    try:
+        rec = run_json(["type", "--window", window, "--keys", ",".join(keys)], display, 5.0 + 0.1 * len(keys))[0]
+    except XlatError as e:
+        if e.returncode == 2:
+            raise NotFocusedError("window %d does not have input focus" % window)
+        raise
+    return rec["sent"]
+
+
+def pointer(display, window, script):
+    """Pointer actions at pixel offsets in `window`: "move X Y; click B X Y; wheel up|down X Y".
+    Moves the real pointer: for test displays only, never a user's desktop."""
+    run_json(["pointer", "--window", window, "--script", script], display, 10.0)
+
+
 def geometry(display, window):
     """{"x", "y", "width", "height", "root_width", "root_height"} of `window` (x, y on the root)."""
     return run_json(["geometry", "--window", window], display, 5.0)[0]

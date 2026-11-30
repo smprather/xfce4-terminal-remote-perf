@@ -398,6 +398,22 @@ def _key_marker():
         _write_all(b"\x1b[1;1H" + (b"#" * 16 if on else b" " * 16))
 
 
+def _input_echo(status_path, modes):
+    """Test-only: report every byte the application receives (tests/test_input_fidelity.py). Raw
+    tty, the given DEC private modes on (e.g. 1003 any-motion mouse, 1006 SGR, 1004 focus)."""
+    import binascii
+    import tty
+    tty.setraw(0)
+    if modes:
+        _write_all(b"".join(("\x1b[?%dh" % m).encode("ascii") for m in modes))
+    _emit(status_path, {"ready": True})
+    while True:
+        data = os.read(0, 1024)
+        if not data:
+            return
+        _emit(status_path, {"bytes": binascii.hexlify(data).decode("ascii")})
+
+
 def _await_go(go, timeout_s=600.0):
     """Block until the runner creates the go file (startup has settled), if one was given."""
     if not go:
@@ -408,13 +424,16 @@ def _await_go(go, timeout_s=600.0):
 
 
 def run_payload(name, status, n_bytes=None, lines=None, seconds=None, cols=None, rows=None, steps=None,
-                exit_after=False, go=None):
+                exit_after=False, go=None, modes=()):
     """The in-terminal side of a throughput workload. Sleeps forever afterwards unless exit_after.
 
-    The data is generated first; the start event and the writing wait for the go file."""
+    The data is generated first; the start event and the writing wait for the go file. `modes` is
+    for the test-only input-echo payload."""
     sync = os.environ.get("XTRP_SYNC") == "1"
     if name == "key-marker":
         return _key_marker()
+    if name == "input-echo":
+        return _input_echo(status, modes)
     if name == "bulk-loop":
         data = b"".join(gen_bulk_ascii(8 * MIB))
         _await_go(go)
