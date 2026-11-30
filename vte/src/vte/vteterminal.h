@@ -37,6 +37,13 @@
 
 G_BEGIN_DECLS
 
+/* xfce4-terminal-remote-perf: GLib < 2.66 (EL8 has 2.56) has no GUri. Declare it opaque, in GLib's
+ * own spelling, so the termprop URI functions below stay declared; VTE then provides a private
+ * GUri subset (src/glib-compat.hh). */
+#if !GLIB_CHECK_VERSION(2, 66, 0)
+typedef struct _GUri GUri;
+#endif
+
 #define VTE_TYPE_EVENT_CONTEXT (vte_event_context_get_type())
 
 typedef struct _VteEventContext VteEventContext;

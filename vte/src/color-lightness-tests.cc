@@ -16,6 +16,7 @@
 
 #include "config.h"
 #include <glib.h>
+#include "glib-compat.hh"
 #include "color-lightness.hh"
 
 using namespace vte::color;

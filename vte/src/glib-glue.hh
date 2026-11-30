@@ -24,6 +24,8 @@
 
 #include <glib.h>
 
+#include "glib-compat.hh"
+
 #include "cxx-utils.hh"
 #include "std-glue.hh"
 

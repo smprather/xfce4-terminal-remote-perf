@@ -25,6 +25,8 @@
 
 #include <glib-object.h>
 
+#include "glib-compat.hh"
+
 /*
  * _VTE_DEFINE_TYPE:
  * @TN: The name of the new type, in Camel case.

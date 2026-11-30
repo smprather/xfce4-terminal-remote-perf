@@ -18,6 +18,7 @@
 #include "config.h"
 
 #include "scheduler.h"
+#include "glib-compat.hh"
 
 /* The scheduler API drives updates using GdkFrameClock when possible
  * and runs at 10hz when not.
