@@ -133,6 +133,19 @@ From xfce4-terminal 1.0.4:
   (`misc-cursor-blinks` FALSE); the loadout seed sets `TextBlinkMode=NEVER`.
 - xfce4-terminal 1.0.4 is known to build against modern VTE (Debian 12 ships it with VTE 0.70).
 
+From measurements (added 2026-11-30, after Plan 1 and the first real-target runs):
+- VTE 0.52's keypress-to-paint is a fixed ~25.5 ms (spread under 1 ms), the same on the bench and on
+  the real VM (L1): its update timers, not the VM or the remote-desktop tool.
+- VTE 0.84 (the dev host's xfce4-terminal 1.2.0) paints a keypress in 1-3 ms, but **invalidates the
+  whole widget on every update**: 1-2 Mpx of damage per key at 1920x1080, against ~0.04 Mpx for VTE
+  0.52 in a shell or tmux. On L1, with a VNC viewer attached, a whole-window repaint costs the VNC
+  server ~30 ms of CPU per key at 3440x1318, against 2.3 ms for a shell key. VTE 0.52 already
+  repaints the whole window for every nvim keystroke.
+- Typing in tmux while another pane pours out output costs ~200 ms with tmux 3.8, and 55-71 ms with
+  tmux 3.5a, with either VTE: a tmux regression, not a terminal one (out of scope; see §9).
+- Running the terminal on a farm node (T2) costs nothing measurable once it is up; only startup is
+  slower.
+
 ## 6. Approaches considered
 
 - **A. Current VTE, back-ported to EL8 GTK 3.22 / GLib 2.56 — CHOSEN by the user.** All upstream engine
@@ -244,6 +257,9 @@ libXdamage, libXext), built in the container. Output is JSON plus a generated ma
   - lz4 ≥ 1.9 built static (PIC) from a pinned upstream tarball.
   - simdutf, fmt, fast_float from the bundled wraps, static, offline cache.
   - fribidi 1.0.4, pcre2 10.32, pango 1.42, and cairo 1.15.12 from EL8, which satisfy VTE's floors.
+- **Outcome (Plan 2, VTE 0.84.2):** no `widget.cc` back-port was needed: the GTK 3.24 event controllers
+  are GTK4-only code, and VTE's GTK3 path builds and passes the input-fidelity tests on GTK 3.22.30
+  unchanged. The GLib layer is 174 lines (`src/glib-compat.hh`). ICU is off (§9).
 - **GTK 3.24 → 3.22 back-port (`src/widget.cc`).** Replace the GTK 3.24 event controllers and gestures with
   GTK 3.22 signal handlers (`key-press-event`, `button-press-event`, `motion-notify-event`, `scroll-event`,
   and so on). Keep VTE's internal event abstraction untouched so the patch stays in one file. Lower the meson
@@ -275,6 +291,10 @@ libXdamage, libXext), built in the container. Output is JSON plus a generated ma
 ### 7.5 Remote-display engine changes (VTE patches; each one measured on/off)
 
 Rough priority order. The builder may reorder based on what the baseline numbers show is biggest.
+
+**Item f comes first** (2026-11-30). VTE 0.84 on GTK3 repaints the whole widget on every update (§5),
+which every remote-desktop server pays for on every keystroke. Until that is fixed, the newer VTE
+trades its lower latency for that cost.
 
 a. **Synchronized output (DEC mode 2026).**
    - BSU/ESU suspend invalidation while still parsing.
@@ -318,8 +338,13 @@ e. **X-protocol efficiency (T2).**
    - Confirm glyphs go through server-side XRender glyph caches. Also cut startup round trips where VTE
      owns them.
 
-f. **Damage minimisation.** Cut full-widget invalidations (focus changes, selection, hover, hyperlink and
-   URL highlight) down to the cells actually affected, and make the cursor cheap to draw.
+f. **Damage minimisation (first; see above).**
+   - First deliverable: **restore row-level invalidation** on GTK3, so an update repaints only the rows
+     that changed (VTE 0.52's damage per key is the target). Measure damage area per key and the VNC
+     server's CPU per key, on and off.
+   - Then find why every nvim keystroke repaints the whole window (in 0.52 as well), and cut it.
+   - Then cut the other full-widget invalidations (focus changes, selection, hover, hyperlink and URL
+     highlight) down to the cells actually affected, and make the cursor cheap to draw.
 
 g. **Accessibility cost.** Measure with an AT-SPI bus present. If the a11y tracking costs meaningfully, bring
    the numbers back as a decision: a runtime opt-out in the wrapper (`NO_AT_BRIDGE=1`) or a build without
@@ -387,8 +412,9 @@ These are measured with the `x11-remote` proxy where cheap and written up as gui
     highlighting, search (PCRE2), resize/reflow, scrollback 1000 lines and unlimited.
   - Tabs, preferences dialog, unsafe-paste dialog.
 - Real targets: the user runs `diag` and the harness's `live` mode in these setups, baseline vs candidate:
-  - T1: a RHEL 8.10 VM under ETX, NoMachine, and TigerVNC, with GNOME Classic and MATE sessions;
-  - T2: a farm node with `DISPLAY=A:n`.
+  - T1 on L1 (TigerVNC; GNOME Classic, MATE, or XFCE sessions) and on L2 (NoMachine). ETX (L3) is
+    deprioritized by the user (2026-11-30);
+  - T2: a farm node of each, with `DISPLAY=<desktop host>:n`.
   The builder asks for these runs at defined checkpoints: after the baseline, after the VTE swap, and
   after §7.5. Each request comes with exact commands.
 
@@ -405,6 +431,10 @@ Decided by the user
 - The project lives in a public GitHub repo.
 - Besides EL8, test on EL9 (forward compatibility) and natively on the CachyOS dev host.
 - Execution is native (one implementer, one end-of-branch review).
+- (2026-11-30) Real targets are L1 (TigerVNC) and L2 (NoMachine); ETX (L3) is deprioritized. The
+  desktop hosts are not in the LSF cluster.
+- (2026-11-30) The tmux 3.8 typing-under-load regression (§5) is a separate project, not this one.
+- (2026-11-30) Go ahead with the VTE 0.84 back-port (Plan 2).
 
 My calls (correct any of these)
 - xfce4-terminal gets a private libvte; mate-terminal stays on 0.52.4.
@@ -416,6 +446,10 @@ My calls (correct any of these)
   sha256, not committed. Real-site data is scrubbed before commit.
 - One el8 build serves A and the farm nodes.
 - engineering-loadout integration is a separate, later go-ahead.
+- (Plan 2) VTE is built without ICU: with it, libvte needs EL8's libicuuc.so.60, which a stock EL8
+  host may lack and EL9 does not ship. The cost: "Set Character Encoding" offers UTF-8 only.
+- (Plan 2) GLib's GUri (2.66) is shimmed for GLib 2.56 rather than compiled out, so OSC 7 (the shell's
+  current directory, used for new tabs) keeps working.
 
 Left to the builder
 - Exact VTE point release; RFB client and proxy internals; workload parameters; ordering within §7.5;

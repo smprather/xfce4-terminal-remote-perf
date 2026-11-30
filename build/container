@@ -2,7 +2,7 @@
 # Run a command in the loadout-build EL8 image (AlmaLinux 8.10, gcc-toolset-14, meson 1.11.1):
 # offline, with this repository at /work and the caller's uid, so build outputs stay the user's.
 #   build/container <cmd...>          exits with the command's status
-# The image is prebuilt by engineering-loadout (no docker build here). $XTRP_BUILD_IMAGE overrides it.
+# The image is prebuilt outside this repository (no docker build here). $XTRP_BUILD_IMAGE overrides it.
 set -eu
 
 if [ $# -eq 0 ]; then
