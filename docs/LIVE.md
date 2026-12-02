@@ -86,6 +86,24 @@ It is unpacked into `~/.cache/xtrp-candidate`, and its labels say
 `vte-0.84.2`, so runs of the two builds are told apart automatically. Please
 run each scenario once without and once with `--candidate`.
 
+To use the new build as your everyday terminal, unpack it once and start it
+with `--disable-server` (without it, an already-running old xfce4-terminal
+opens the window instead). `echo $VTE_VERSION` in it prints `8402`.
+
+```sh
+mkdir -p ~/opt && tar -xzf <clone>/dist/xtrp-candidate.tar.gz -C ~/opt
+~/opt/xtrp-candidate/bin/xfce4-terminal --disable-server &
+```
+
+Besides the newer VTE, it has two changes of its own:
+
+- **Ctrl+=** zooms in, as Ctrl++ does, with no Shift to hold.
+- **Preferences > Appearance > Zoom font only** keeps the window's size when
+  the font size changes and changes its rows and columns instead. It is off
+  by default (stock xfce4-terminal keeps the rows and columns and resizes the
+  window); tick it once and it stays on. It is the change upstream has as
+  draft merge request !83.
+
 ## What it does to your desktop
 
 - Opens a maximised xfce4-terminal window for each test (13 tests, plus 5
