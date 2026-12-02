@@ -169,7 +169,7 @@ terminal_preferences_dialog_init (TerminalPreferencesDialog *dialog)
                                        "scrolling-on-keystroke", "scrolling-bar", "overlay-scrolling",
                                        "scrolling-unlimited", "misc-cursor-shape",
                                        "misc-cursor-blinks", "font-allow-bold",
-                                       "font-use-system", "text-blink-mode",
+                                       "font-use-system", "font-zoom-font-only", "text-blink-mode",
                                        "misc-show-unsafe-paste-dialog", "misc-menubar-default",
                                        "misc-toolbar-default", "misc-borders-default",
                                        "misc-tab-close-middle-click", "misc-middle-click-opens-uri",
