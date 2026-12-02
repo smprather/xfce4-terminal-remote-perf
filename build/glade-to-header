@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""Regenerate a C header from a GtkBuilder .glade file, byte for byte as xfce4-dev-tools'
+`xdt-csource --strip-comments --strip-content --static --name=NAME` writes it. xfce4-terminal 1.0.4
+only runs that tool in maintainer mode, and neither the build container nor this host has it, so an
+edited terminal/terminal-preferences.glade needs this to reach the build:
+    build/glade-to-header xfce4-terminal-1.0.4/terminal/terminal-preferences.glade \\
+        terminal_preferences_ui > xfce4-terminal-1.0.4/terminal/terminal-preferences-ui.h
+bench/tests/test_glade_header.py checks it against the header shipped in the 1.0.4 tarball."""
+import os
+import re
+import sys
+
+WIDTH = 70
+
+
+def strip(xml):
+    """The bytes xdt-csource embeds: no comments, no whitespace between tags, none at either end."""
+    xml = re.sub(rb"<!--.*?-->", b"", xml, flags=re.S)
+    return re.sub(rb">\s+<", b"><", xml).strip()
+
+
+def escape(byte):
+    c = chr(byte)
+    if c in "\"'\\":
+        return "\\" + c
+    if c == "\n":
+        return "\\n"
+    if 32 <= byte < 127:
+        return c
+    return "\\%03o" % byte
+
+
+def header(xml, name, source):
+    data = strip(xml)
+    lines, line = [], ""
+    for byte in data:
+        line += escape(byte)
+        if len(line) > WIDTH:
+            lines.append(line)
+            line = ""
+    if line:
+        lines.append(line)
+    out = ["/* automatically generated from %s */" % source,
+           "#ifdef __SUNPRO_C",
+           "#pragma align 4 (%s)" % name,
+           "#endif",
+           "#ifdef __GNUC__",
+           "static const char %s[] __attribute__ ((__aligned__ (4))) =" % name,
+           "#else",
+           "static const char %s[] =" % name,
+           "#endif",
+           "{"]
+    out += ['  "%s"' % l for l in lines]
+    out += ["};", "", "static const unsigned %s_length = %du;" % (name, len(data)), ""]
+    return "\n".join(out) + "\n"
+
+
+def main(argv):
+    if len(argv) != 3:
+        sys.stderr.write("usage: glade-to-header FILE.glade NAME > FILE-ui.h\n")
+        return 2
+    with open(argv[1], "rb") as f:
+        xml = f.read()
+    sys.stdout.write(header(xml, argv[2], os.path.basename(argv[1])))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
