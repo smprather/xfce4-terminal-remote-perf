@@ -90,10 +90,11 @@ def _xfconf_value(value):
     return "string", value
 
 
-def render_settings(font):
-    """(terminalrc text, xfconf channel XML text) for FONTS[font]."""
+def render_settings(font, extra=None):
+    """(terminalrc text, xfconf channel XML text) for FONTS[font], plus `extra` ({terminalrc key: value})."""
     with open(RC_TEMPLATE) as f:
         rc = f.read().replace("@FONT@", FONTS[font])
+    rc = rc.rstrip("\n") + "\n" + "".join("%s=%s\n" % kv for kv in sorted((extra or {}).items()))
     props = []
     for line in rc.splitlines():
         line = line.strip()
@@ -149,22 +150,24 @@ def _signal_if_same(pid, starttime, sig):
 class Terminal(object):
     """One xfce4-terminal window on `display`. Context manager."""
 
-    def __init__(self, build, display, size, font, command, workdir, env=None, xlat_display=None):
+    def __init__(self, build, display, size, font, command, workdir, env=None, xlat_display=None, settings=None):
         """`xlat_display` is where the window is looked for (default `display`); the runner passes
-        the real server when the terminal itself connects through the X11 proxy."""
+        the real server when the terminal itself connects through the X11 proxy. `settings` adds
+        terminalrc keys to the pinned set (see render_settings)."""
         if size not in SIZES:
             raise ValueError("unknown size %r" % size)
         if font not in FONTS:
             raise ValueError("unknown font %r" % font)
         self.build, self.display, self.size, self.font = build, display, size, font
         self.command, self.workdir, self.env = list(command), workdir, dict(env or {})
+        self.settings = dict(settings or {})
         self.xlat_display = xlat_display or display
         self.window = self.pid = self.startup_ms = self.title = None
         self._proc = None
         self._env = {}
 
     def _write_settings(self):
-        rc, xml = render_settings(self.font)
+        rc, xml = render_settings(self.font, self.settings)
         cfg = os.path.join(self.workdir, "home", ".config", "xfce4")
         for sub, name, text in (("terminal", "terminalrc", rc),
                                 (os.path.join("xfconf", "xfce-perchannel-xml"), "xfce4-terminal.xml", xml)):

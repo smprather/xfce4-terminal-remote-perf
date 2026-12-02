@@ -12,7 +12,7 @@ from tests.xenv import group_members, need_tool, pid_alive, wait_gone
 from xtrp import live, platform, xlat
 from xtrp.display import XServer
 from xtrp.model import Build, load_builds
-from xtrp.terminal import FONTS, SIZES, Terminal, TerminalStartError, command_output
+from xtrp.terminal import FONTS, SIZES, Terminal, TerminalStartError, command_output, render_settings
 
 PLANTED = {"WAYLAND_DISPLAY": "wayland-77", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/4242/bus",
            "XDG_RUNTIME_DIR": "/run/user/4242", "XDG_SESSION_TYPE": "wayland"}
@@ -22,6 +22,17 @@ def proc_environ(pid):
     with open("/proc/%d/environ" % pid, "rb") as f:
         items = f.read().split(b"\0")
     return dict(i.decode("utf-8", "replace").split("=", 1) for i in items if b"=" in i)
+
+
+class SettingsTest(unittest.TestCase):
+
+    def test_extra_settings_reach_both_settings_files(self):
+        # A test can switch on one more preference (the zoom tests: FontZoomFontOnly) on top of the pinned set.
+        rc, xml = render_settings("dejavu", {"FontZoomFontOnly": "TRUE"})
+        self.assertIn("FontZoomFontOnly=TRUE", rc.splitlines())
+        self.assertIn("FontName=DejaVu Sans Mono 12", rc.splitlines())
+        props = {p.get("name"): (p.get("type"), p.get("value")) for p in ET.fromstring(xml).iter("property")}
+        self.assertEqual(props["font-zoom-font-only"], ("bool", "true"))
 
 
 class BuildRegistryTest(unittest.TestCase):
