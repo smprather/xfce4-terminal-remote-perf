@@ -719,8 +719,12 @@ endif
 
 if get_option('gtk3')
   gtk3_dep = dependency('gtk+-3.0', version: '>=' + gtk3_req_version)
+  # Used by the GTK3 display-profile detection (XQueryExtension on the
+  # X server, e.g. TigerVNC's TIGERVNC extension).
+  x11_dep = dependency('x11')
 else
   gtk3_dep = dependency('', required: false)
+  x11_dep = dependency('', required: false)
 endif
 
 if get_option('gtk4')

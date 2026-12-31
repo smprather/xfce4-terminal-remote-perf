@@ -574,11 +574,13 @@ public:
         bool m_input_enabled{true};
         time_t m_last_keypress_time;
 
-        /* Bulk-output frame cap; 30 fps by default, VTE_MAX_FPS=0 disables it. */
-        int m_max_fps{30};
+        /* Bulk-output frame cap; auto-detected, VTE_MAX_FPS overrides. */
+        int m_max_fps{-1};
+        bool m_max_fps_explicit{false};
         gint64 m_last_flush_time{0};
         gint64 m_last_keypress_monotonic{0};
         gint64 m_last_pointer_monotonic{0};
+        void apply_display_profile() noexcept;
 
         MouseTrackingMode m_mouse_tracking_mode{MouseTrackingMode::eNONE};
         guint m_mouse_pressed_buttons;      /* bits 0..14 resp. for buttons 1..15 */

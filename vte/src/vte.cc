@@ -69,6 +69,12 @@
 #include <glib.h>
 #include <glib-object.h>
 #include <gdk/gdk.h>
+#if VTE_GTK == 3
+#include <gdk/gdkx.h>
+#ifdef CursorShape
+#undef CursorShape
+#endif
+#endif
 #include <gtk/gtk.h>
 #include <pango/pango.h>
 #include "keymap.h"
@@ -8451,11 +8457,15 @@ Terminal::Terminal(vte::platform::Widget* w,
                 else if (g_strcmp0(profile, "remote-desktop") == 0 ||
                          g_strcmp0(profile, "x11-remote") == 0)
                         m_max_fps = 30;
+                else if (g_strcmp0(profile, "auto") == 0)
+                        m_max_fps = -1; /* resolve in apply_display_profile() */
         }
         if (auto const fps = g_getenv("VTE_MAX_FPS")) {
                 auto const value = atoi(fps);
-                if (value >= 0)
+                if (value >= 0) {
                         m_max_fps = value;
+                        m_max_fps_explicit = true;
+                }
         }
 
 	/* NOTE! We allocated zeroed memory, just fill in non-zero stuff. */
@@ -11116,6 +11126,35 @@ Terminal::start_processing()
 {
 	if (!is_processing())
 		add_process_timeout(this);
+}
+
+void
+Terminal::apply_display_profile() noexcept
+{
+        if (m_max_fps_explicit)
+                return;
+        if (m_max_fps >= 0)
+                return;
+
+        bool remote = false;
+#if VTE_GTK == 3 && defined(GDK_WINDOWING_X11)
+        auto display = gtk_widget_get_display(m_widget);
+        if (GDK_IS_X11_DISPLAY(display)) {
+                auto const* name = gdk_display_get_name(display);
+                if (name != nullptr) {
+                        auto const* colon = strchr(name, ':');
+                        if (colon != nullptr && colon != name)
+                                remote = true;
+                }
+                auto dpy = GDK_DISPLAY_XDISPLAY(display);
+                int base = 0, err = 0, major = 0;
+                if (XQueryExtension(dpy, "TIGERVNC", &base, &err, &major))
+                        remote = true;
+                if (XQueryExtension(dpy, "NX", &base, &err, &major))
+                        remote = true;
+        }
+#endif
+        m_max_fps = remote ? 30 : 0;
 }
 
 void

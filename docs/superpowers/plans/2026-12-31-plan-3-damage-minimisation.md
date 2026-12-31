@@ -44,8 +44,9 @@ row. Upstream 0.84.2 has the swapped values; this tree is the first place they a
 5. **Bulk-output frame cap** (spec §7.5d): paint at most 30 frames a second while pty
    input is still queued. A keystroke in the last 50 ms bypasses the cap. `VTE_MAX_FPS`
    overrides the rate; `VTE_MAX_FPS=0` turns the cap off. `VTE_PROFILE=local` turns it
-   off and `remote-desktop`/`x11-remote` force it on. On `tmux-5pane-load` this
-   halves terminal CPU, X server CPU and VNC bytes with no latency change; on
+   off and `remote-desktop`/`x11-remote` force it on. With no profile given, VTE detects
+   TigerVNC or NX (or a TCP display) and enables the cap automatically. On `tmux-5pane-load`
+   this halves terminal CPU, X server CPU and VNC bytes with no latency change; on
    `fullscreen-redraw` it cuts damage 609M -> 250M px, X server CPU 2.46 -> 1.08 s and
    VNC bytes 4.74 -> 1.93 MB; `nvim-scroll` damage and VNC bytes roughly halve as well.
    `tmux-5pane-scroll` complete improves from 8.33 to 2.76 ms median, though its p90 is

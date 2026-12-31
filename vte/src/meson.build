@@ -403,7 +403,7 @@ if get_option('gtk3')
 
   libvte_gtk3_sources = libvte_common_sources + libvte_gtk3_public_headers + libvte_gtk3_enum_sources + libvte_gtk3_drawing_sources + minifont_coverage_gtk3_sources
   libvte_gtk3_cppflags = libvte_common_cppflags + gtk3_version_cppflags + ['-DVTE_GTK=3',] + release_args
-  libvte_gtk3_deps = libvte_common_deps + [gtk3_dep,]
+  libvte_gtk3_deps = libvte_common_deps + [gtk3_dep, x11_dep,]
   libvte_gtk3_public_deps = libvte_common_public_deps + [gtk3_dep,]
 
   if get_option('a11y')

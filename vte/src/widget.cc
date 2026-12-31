@@ -2028,6 +2028,7 @@ Widget::realize() noexcept
         m_clipboard = std::make_shared<Clipboard>(*this, ClipboardType::CLIPBOARD);
         m_primary_clipboard = std::make_shared<Clipboard>(*this, ClipboardType::PRIMARY);
 
+        m_terminal->apply_display_profile();
         m_terminal->widget_realize();
 }
 
