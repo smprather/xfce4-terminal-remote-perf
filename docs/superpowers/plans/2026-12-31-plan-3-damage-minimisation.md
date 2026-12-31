@@ -53,6 +53,20 @@ row. Upstream 0.84.2 has the swapped values; this tree is the first place they a
    worse (67.9 against 55.5 ms) on that bimodal row. It changes neither `bulk-ascii`
    throughput, shell-echo latency, nvim-type, nor the zoom/unzoom rows.
 
+## Other §7.5 items
+
+- §7.5a synchronized output: implemented.
+- §7.5b scroll by copying: blocked on GTK 3.22, documented above.
+- §7.5c keypress fast path: the scheduler already runs at the frame clock and
+  `process_timeout()` returns within a scheduler tick; the remaining latency under
+  load is output backlog, not a scheduling delay. No change made.
+- §7.5d frame cap: implemented (30 fps default, `VTE_MAX_FPS`, `VTE_PROFILE`).
+- §7.5e XRender efficiency: VTE already draws box-drawing glyphs through the
+  minifont cache and routes text through Pango/Cairo, which uses server-side
+  XRender glyph caches. No `XGetImage`/`XSync` exists in the VTE draw path.
+- §7.5g accessibility and §7.5h font rendering are measurement-only items and
+  are left to the real-target runs.
+
 ## What was tried and rejected
 
 - **Scroll by copying pixels** (`gdk_window_move_region`, then direct `XCopyArea` on the
