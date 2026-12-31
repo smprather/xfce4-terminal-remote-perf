@@ -31,8 +31,10 @@ and [`results/summary/2026-12-31-plan-3-damage.md`](results/summary/2026-12-31-p
 The remaining gaps are scrolling output and full-screen nvim, which need the private
 back-pixmap/copy design (§7.5b), not a smaller invalidation rectangle. The bulk-output
 frame cap (§7.5d) cuts `tmux-5pane-load` terminal CPU, X server CPU and VNC bytes roughly
-in half with no latency or throughput cost; `VTE_MAX_FPS=0` disables it. Synchronized
-output (mode 2026 / `XDGSYNC`) is implemented for applications that request it.
+in half, and cuts full-screen redraw X server CPU from 2.46 to 1.08 s and VNC bytes from
+4.74 to 1.93 MB, with no typing-latency or throughput cost; `VTE_MAX_FPS=0` disables it.
+Synchronized output (mode 2026 / `XDGSYNC`) is implemented for applications that request
+it.
 
 Plan in brief:
 

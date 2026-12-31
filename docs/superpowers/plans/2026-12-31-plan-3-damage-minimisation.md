@@ -44,7 +44,11 @@ row. Upstream 0.84.2 has the swapped values; this tree is the first place they a
    input is still queued. A keystroke in the last 50 ms bypasses the cap. `VTE_MAX_FPS`
    overrides the rate; `VTE_MAX_FPS=0` turns the cap off. On `tmux-5pane-load` this
    halves terminal CPU, X server CPU and VNC bytes with no latency change; on
-   `bulk-ascii` it changes neither throughput nor time to finish.
+   `fullscreen-redraw` it cuts damage 609M -> 250M px, X server CPU 2.46 -> 1.08 s and
+   VNC bytes 4.74 -> 1.93 MB; `nvim-scroll` damage and VNC bytes roughly halve as well.
+   `tmux-5pane-scroll` complete improves from 8.33 to 2.76 ms median, though its p90 is
+   worse (67.9 against 55.5 ms) on that bimodal row. It changes neither `bulk-ascii`
+   throughput, shell-echo latency, nvim-type, nor the zoom/unzoom rows.
 
 ## What was tried and rejected
 

@@ -91,9 +91,26 @@ candidate with `VTE_MAX_FPS=0`:
 | X server CPU | **0.904 s** | 1.56 s |
 | VNC bytes | **10.28 MB** | 18.04 MB |
 
+The cap also helps the other sustained-output rows:
+
+| direct Xvnc | 30 fps | uncapped |
+|---|---:|---:|
+| fullscreen-redraw damage | **250M px** | 609M px |
+| fullscreen-redraw terminal CPU | **0.271 s** | 0.376 s |
+| fullscreen-redraw X server CPU | **1.08 s** | 2.46 s |
+| fullscreen-redraw VNC bytes | **1.93 MB** | 4.74 MB |
+| nvim-scroll damage | **10.4M px** | 19.7M px |
+| nvim-scroll X server CPU | **0.032 s** | 0.055 s |
+| nvim-scroll VNC bytes | **0.33 MB** | 0.59 MB |
+| tmux-5pane-scroll latency | **2.69 ms** | 2.86 ms |
+| tmux-5pane-scroll complete, median | **2.76 ms** | 8.33 ms |
+| tmux-5pane-scroll complete, p90 | 67.9 ms | **55.5 ms** |
+
 `bulk-ascii` throughput is unchanged (68.5 against 69.1 MB/s), as are shell-echo and
-tmux-5pane-type latency. `--check-echo` passes with the cap on. `VTE_MAX_FPS=0` disables
-it for a local display.
+tmux-5pane-type latency; nvim-type and the zoom/unzoom rows are unchanged. The
+`tmux-5pane-scroll` p90 is worse with the cap, but its median is three times better; that
+row is bimodal and needs several runs to judge. `--check-echo` passes with the cap on.
+`VTE_MAX_FPS=0` disables it for a local display.
 
 ## Synchronized output
 
