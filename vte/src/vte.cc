@@ -8467,6 +8467,9 @@ Terminal::Terminal(vte::platform::Widget* w,
                         m_max_fps_explicit = true;
                 }
         }
+        if (auto const rewrap = g_getenv("VTE_REWRAP_ON_RESIZE")) {
+                m_rewrap_on_resize = atoi(rewrap) != 0;
+        }
 
 	/* NOTE! We allocated zeroed memory, just fill in non-zero stuff. */
 
