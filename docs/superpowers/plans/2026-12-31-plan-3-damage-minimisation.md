@@ -80,6 +80,9 @@ gaps are the two cases where the terminal still receives many changed rows per u
 ## Validation
 
 - VTE `meson test` in the EL8 container: 18/18 pass.
+- `bench/test-all`: el8 193 tests OK, el9 193 tests OK. The host reports one
+  `marco-nocomp` large-window geometry failure (1280 instead of >=1800 px) and one
+  SIGINT test that passed on rerun; neither touches the VTE changes.
 - Host bake-off (`bench/bakeoff`, harness branch `bench-xtrp`): 104 records, no run errors.
 - Pixel check (`bench/bakeoff --check-echo`) against the final tarball: all six workloads
   pass; every key was seen, first damage changed pixels, and every final screen was right.
