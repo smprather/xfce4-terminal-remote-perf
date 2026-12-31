@@ -386,6 +386,12 @@ Terminal::invalidate_rows(vte::grid::row_t row_start,
 			rect.x, rect.y, rect.width, rect.height);
 #endif
 
+        if (m_synchronized_update) {
+                g_array_append_val(m_update_rects, rect);
+                m_synchronized_update_damaged = true;
+                return;
+        }
+
 	if (is_processing()) {
 #if VTE_GTK == 3
                 g_array_append_val(m_update_rects, rect);
@@ -452,6 +458,12 @@ Terminal::invalidate_cells(vte::grid::row_t row_start,
         rect.y = row_to_pixel(row_start) - std::max(cell_overflow_top(), VTE_LINE_WIDTH);
         int yend = row_to_pixel(row_end + 1) + std::max(cell_overflow_bottom(), VTE_LINE_WIDTH);
         rect.height = yend - rect.y;
+
+        if (m_synchronized_update) {
+                g_array_append_val(m_update_rects, rect);
+                m_synchronized_update_damaged = true;
+                return;
+        }
 
 	if (is_processing()) {
                 g_array_append_val(m_update_rects, rect);
@@ -586,6 +598,12 @@ Terminal::invalidate_all()
 {
 	if (G_UNLIKELY (!widget_realized()))
                 return;
+
+        if (m_synchronized_update) {
+                m_synchronized_update_damaged = true;
+                m_synchronized_update_all = true;
+                return;
+        }
 
 	if (m_invalidated_all) {
 		return;
@@ -8924,6 +8942,50 @@ Terminal::resolve_normal_colors(VteCell const* cell,
         rgb_from_index<8, 8, 8>(*pback, bg);
 }
 
+/* DEC mode 2026 (BSU/ESU).  While a synchronized update is open, the
+ * application is promising that the intermediate states are incomplete; do
+ * not publish them.  We drop the individual invalidations and repaint once at
+ * the end, or after the safety timeout if the application never sends ESU. */
+void
+Terminal::begin_synchronized_update() noexcept
+{
+        if (m_synchronized_update)
+                return;
+
+        m_synchronized_update = true;
+        m_synchronized_update_damaged = false;
+        m_synchronized_update_all = false;
+        m_synchronized_update_timer.schedule(200, vte::glib::Timer::Priority::eLOW);
+}
+
+void
+Terminal::end_synchronized_update() noexcept
+{
+        if (!m_synchronized_update)
+                return;
+
+        m_synchronized_update = false;
+        m_synchronized_update_timer.abort();
+
+        if (m_synchronized_update_all) {
+                invalidate_all();
+        } else if (m_synchronized_update_damaged) {
+                invalidate_dirty_rects_and_process_updates();
+        }
+
+        m_synchronized_update_damaged = false;
+        m_synchronized_update_all = false;
+}
+
+bool
+Terminal::synchronized_update_timer_callback()
+{
+        /* The application never completed the update.  Show what we have
+         * rather than leaving the screen frozen. */
+        end_synchronized_update();
+        return false;
+}
+
 // FIXMEchpe this constantly removes and reschedules the timer. improve this!
 bool
 Terminal::text_blink_timer_callback()
@@ -10814,6 +10876,7 @@ Terminal::reset(bool clear_tabstops,
         m_modes_ecma.reset();
         m_modes_private.clear_saved();
         m_modes_private.reset();
+        end_synchronized_update();
         m_decsace_is_rectangle = false; // DECSACE defaults to STREAM
 
         /* Reset tabstops */

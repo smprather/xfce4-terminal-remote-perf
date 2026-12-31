@@ -554,6 +554,17 @@ public:
         TextBlinkMode m_text_blink_mode{TextBlinkMode::eALWAYS};
         int m_text_blink_cycle_ms;  /* gtk-cursor-blink-time / 2 */
 
+        /* Synchronized update (DEC mode 2026, BSU/ESU). */
+        bool synchronized_update_timer_callback();
+        vte::glib::Timer m_synchronized_update_timer{std::bind(&Terminal::synchronized_update_timer_callback,
+                                                                 this),
+                                                       "synchronized-update-timer"};
+        bool m_synchronized_update{false};
+        bool m_synchronized_update_damaged{false};
+        bool m_synchronized_update_all{false};
+        void begin_synchronized_update() noexcept;
+        void end_synchronized_update() noexcept;
+
         /* DECSCUSR cursor style (shape and blinking possibly overridden
          * via escape sequence) */
 

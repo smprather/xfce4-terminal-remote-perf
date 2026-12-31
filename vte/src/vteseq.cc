@@ -373,6 +373,13 @@ Terminal::set_mode_private(int mode,
                 invalidate_all();
                 break;
 
+        case vte::terminal::modes::Private::eCONTOUR_BATCHED_RENDERING:
+                if (set)
+                        begin_synchronized_update();
+                else
+                        end_synchronized_update();
+                break;
+
         case vte::terminal::modes::Private::eDEC_ORIGIN:
                 /* Reposition the cursor in its new home position. */
                 home_cursor();
@@ -395,6 +402,7 @@ Terminal::set_mode_private(int mode,
         case vte::terminal::modes::Private::eXTERM_OPT_ALTBUF:
                 [[fallthrough]];
         case vte::terminal::modes::Private::eXTERM_OPT_ALTBUF_SAVE_CURSOR:
+                end_synchronized_update();
                 if (set) {
                         if (mode == vte::terminal::modes::Private::eXTERM_OPT_ALTBUF_SAVE_CURSOR)
                                 save_cursor();
@@ -9547,7 +9555,16 @@ Terminal::XDGSYNC(vte::parser::Sequence const& seq)
          * References: https://gitlab.com/gnachman/iterm2/wikis/synchronized-updates-spec
          */
 
-        /* TODO: implement this! https://gitlab.gnome.org/GNOME/vte/issues/15 */
+        switch (seq.collect1(0)) {
+        case 1:
+                begin_synchronized_update();
+                break;
+        case 2:
+                end_synchronized_update();
+                break;
+        default:
+                break;
+        }
 }
 
 void

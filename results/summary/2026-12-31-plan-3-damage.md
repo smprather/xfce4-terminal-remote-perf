@@ -79,6 +79,14 @@ not a smaller invalidation rectangle.
 | xfce-vte084 | shell-echo | 40 | 40 | 0 | - |
 | xfce-vte084 | nvim-type | 40 | 40 | 0 | - |
 
+## Synchronized output
+
+DEC mode 2026 (BSU/ESU) and the DCS `XDGSYNC` form are implemented. Invalidations are
+accumulated while an update is open and published once at ESU; a 200 ms timer publishes
+them if ESU never arrives. A `XTRP_SYNC=1` run of `shell-echo`, `nvim-type` and
+`tmux-5pane-scroll` passes `--check-echo`. The default bake-off rows do not request the
+mode, so their numbers are unchanged.
+
 ## Run-to-run variance
 
 The second bake-off put `tmux-5pane-scroll` screen-complete at 18.3 ms (the first run had

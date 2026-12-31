@@ -35,6 +35,11 @@ row. Upstream 0.84.2 has the swapped values; this tree is the first place they a
    the VTE widget and the image into the damaged rectangle only, not into a full-size
    surface. This is dormant with a solid background but removes a full-window repaint for
    users with an image background.
+4. **Synchronized output** (spec §7.5a): DEC private mode 2026 (BSU/ESU) and the DCS
+   `XDGSYNC` form. While an application has an update open, row and cell invalidations
+   accumulate instead of being published; ESU publishes them once. A 200 ms safety timer
+   publishes the accumulated damage if the application never sends ESU. The mode is off
+   by default and only affects applications that request it.
 
 ## What was tried and rejected
 
@@ -49,6 +54,13 @@ row. Upstream 0.84.2 has the swapped values; this tree is the first place they a
   the first visible row and the status line), and the benchmark did not improve.
 - **`VTE_MAX_PROCESS_TIME` 100 ms -> 10 ms** to let input through sooner. It made latency
   no better and cut bulk throughput roughly in half, so it was reverted.
+- **Rewrap-off for zoom** (`m_rewrap_on_resize = false`) did not move the zoom/unzoom
+  rows: 24.7/34.4 ms against 24.8/34.3 ms before. Reverted.
+
+Synchronized output is implemented but does not change the benchmark's default rows,
+because none of them use mode 2026; `fullscreen-redraw` with `XTRP_SYNC=1` is already one
+full repaint per frame, so batching cannot reduce it. It is there for nvim/tmux setups
+that do request it.
 
 ## Measured effect (2026-12-30 bake-off, direct Xvnc, no WM, 191x56)
 
