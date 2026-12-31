@@ -843,12 +843,21 @@ Terminal::invalidate_cursor_once(bool periodic)
         if (m_modes_private.DEC_TEXT_CURSOR() || m_im_preedit_active) {
                 auto row = m_screen->cursor.row;
                 auto col = m_screen->cursor.col;
-                auto last_col = col;
-                if (m_im_preedit_active) {
-                        /* The preedit string is drawn from the cursor cell onwards. */
-                        last_col = std::min(m_column_count - 1,
-                                            col + std::max<long>(1, get_preedit_width(false)));
+                auto width = 1L;
+                if (!m_im_preedit_active) {
+                        /* The block/I-beam/underline cursor can be wider than one
+                         * cell for CJK/emoji, and glyphs may overflow by a cell. */
+                        if (auto const* rowdata = find_row_data(row)) {
+                                if (auto const* cell = _vte_row_data_get(rowdata, col))
+                                        if (cell->attr.columns() > 0)
+                                                width = cell->attr.columns();
+                        }
+                        width = std::min<long>(m_column_count - col, width + 1);
+                } else {
+                        width = std::max<long>(1, get_preedit_width(false));
                 }
+                auto last_col = std::min(m_column_count - 1,
+                                         col + width - 1);
 
 		_vte_debug_print(vte::debug::category::UPDATES,
                                  "Invalidating cursor in row {}",
@@ -4167,22 +4176,26 @@ Terminal::process_incoming()
 
         if ((context.m_saved_cursor.col != m_screen->cursor.col) ||
             (context.m_saved_cursor.row != m_screen->cursor.row)) {
-                /* invalidate the old and new cursor positions */
-                if (context.m_saved_cursor_visible)
+                /* invalidate the old and new cursor positions, including one
+                 * cell of glyph overflow on either side */
+                if (context.m_saved_cursor_visible) {
+                        auto const col = context.m_saved_cursor.col;
                         invalidate_cells(context.m_saved_cursor.row,
                                          context.m_saved_cursor.row,
-                                         context.m_saved_cursor.col,
-                                         context.m_saved_cursor.col);
+                                         std::max<vte::grid::column_t>(0, col > 0 ? col - 1 : 0),
+                                         std::min<vte::grid::column_t>(m_column_count - 1, col + 1));
+                }
                 invalidate_cursor_once();
                 check_cursor_blink();
                 /* Signal that the cursor moved. */
                 queue_cursor_moved();
         } else if ((context.m_saved_cursor_visible != m_modes_private.DEC_TEXT_CURSOR()) ||
                    (context.m_saved_cursor_style != m_cursor_style)) {
+                auto const col = context.m_saved_cursor.col;
                 invalidate_cells(context.m_saved_cursor.row,
                                  context.m_saved_cursor.row,
-                                 context.m_saved_cursor.col,
-                                 context.m_saved_cursor.col);
+                                 std::max<vte::grid::column_t>(0, col > 0 ? col - 1 : 0),
+                                 std::min<vte::grid::column_t>(m_column_count - 1, col + 1));
                 check_cursor_blink();
         }
 
@@ -8432,6 +8445,13 @@ Terminal::Terminal(vte::platform::Widget* w,
         gtk_widget_get_allocation(m_widget, &allocation);
         set_allocated_rect(allocation);
 
+        if (auto const profile = g_getenv("VTE_PROFILE")) {
+                if (g_strcmp0(profile, "local") == 0)
+                        m_max_fps = 0;
+                else if (g_strcmp0(profile, "remote-desktop") == 0 ||
+                         g_strcmp0(profile, "x11-remote") == 0)
+                        m_max_fps = 30;
+        }
         if (auto const fps = g_getenv("VTE_MAX_FPS")) {
                 auto const value = atoi(fps);
                 if (value >= 0)
@@ -11274,9 +11294,15 @@ try
         auto is_active = that->process();
         that->m_is_processing = false;
 
+        if (that->m_synchronized_update) {
+                that->emit_adjustment_changed();
+                return;
+        }
+
         auto const now = g_get_monotonic_time();
         if (that->m_max_fps > 0 && is_active &&
             now - that->m_last_keypress_monotonic > 50 * 1000 &&
+            now - that->m_last_pointer_monotonic > 50 * 1000 &&
             now - that->m_last_flush_time < G_USEC_PER_SEC / that->m_max_fps) {
                 /* Sustained output: keep parsing, but do not paint every
                  * scheduler tick.  A keystroke within 50 ms bypasses this. */
@@ -11321,9 +11347,6 @@ Terminal::invalidate_dirty_rects_and_process_updates()
         cairo_region_translate(region,
                                allocation.x + m_border.left,
                                allocation.y + m_border.top);
-
-        cairo_rectangle_int_t extents;
-        cairo_region_get_extents(region, &extents);
 
 	/* and perform the merge with the window visible area */
         gtk_widget_queue_draw_region(m_widget, region);

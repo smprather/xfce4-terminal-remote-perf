@@ -28,8 +28,9 @@ row. Upstream 0.84.2 has the swapped values; this tree is the first place they a
 
 1. **Swapped the sentinels** in `ProcessingContext`. This is the whole-widget fix.
 2. **Cell-level cursor invalidation** (`Terminal::invalidate_cells()`). The old and new
-   cursor cells are invalidated instead of their full rows; preedit invalidates the cells
-   it occupies. Ordinary text still uses row/paragraph invalidation because BiDi,
+   cursor cells are invalidated instead of their full rows, including the full cursor
+   column span for wide glyphs plus one cell of overflow, and preedit invalidates the
+   cells it occupies. Ordinary text still uses row/paragraph invalidation because BiDi,
    shaping, and soft wrapping can change neighbouring cells.
 3. **Background-image draw handler** (`terminal_screen_draw()` in xfce4-terminal): draw
    the VTE widget and the image into the damaged rectangle only, not into a full-size
@@ -42,7 +43,8 @@ row. Upstream 0.84.2 has the swapped values; this tree is the first place they a
    by default and only affects applications that request it.
 5. **Bulk-output frame cap** (spec §7.5d): paint at most 30 frames a second while pty
    input is still queued. A keystroke in the last 50 ms bypasses the cap. `VTE_MAX_FPS`
-   overrides the rate; `VTE_MAX_FPS=0` turns the cap off. On `tmux-5pane-load` this
+   overrides the rate; `VTE_MAX_FPS=0` turns the cap off. `VTE_PROFILE=local` turns it
+   off and `remote-desktop`/`x11-remote` force it on. On `tmux-5pane-load` this
    halves terminal CPU, X server CPU and VNC bytes with no latency change; on
    `fullscreen-redraw` it cuts damage 609M -> 250M px, X server CPU 2.46 -> 1.08 s and
    VNC bytes 4.74 -> 1.93 MB; `nvim-scroll` damage and VNC bytes roughly halve as well.

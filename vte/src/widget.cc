@@ -1079,6 +1079,7 @@ Widget::event_key_release(GdkEventKey *event)
 bool
 Widget::event_button_press(GdkEventButton *event)
 {
+        m_terminal->m_last_pointer_monotonic = g_get_monotonic_time();
         auto mouse_event = mouse_event_from_gdk(reinterpret_cast<GdkEvent*>(event));
 
 	_vte_debug_print(vte::debug::category::EVENTS, "Click press button={} press_count={} x={:.3f} y={:.3f}",
@@ -1124,6 +1125,7 @@ Widget::event_leave(GdkEventCrossing *event)
 bool
 Widget::event_scroll(GdkEventScroll *event)
 {
+        m_terminal->m_last_pointer_monotonic = g_get_monotonic_time();
         if (auto const scroll_event = scroll_event_from_gdk(reinterpret_cast<GdkEvent*>(event))) {
                 _vte_debug_print(vte::debug::category::EVENTS, "Scroll delta_x={:.3f} delta_y={:.3f}",
                                  scroll_event->dx(), scroll_event->dy());
@@ -1320,6 +1322,7 @@ Widget::event_scroll(GtkEventControllerScroll* controller,
                      double dx,
                      double dy)
 {
+        m_terminal->m_last_pointer_monotonic = g_get_monotonic_time();
         _vte_debug_print(vte::debug::category::EVENTS, "Scroll delta_x={:.3f} delta_y={:.3f}", dx, dy);
 
         auto event = gtk_event_controller_get_current_event(GTK_EVENT_CONTROLLER(controller));

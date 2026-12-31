@@ -578,6 +578,7 @@ public:
         int m_max_fps{30};
         gint64 m_last_flush_time{0};
         gint64 m_last_keypress_monotonic{0};
+        gint64 m_last_pointer_monotonic{0};
 
         MouseTrackingMode m_mouse_tracking_mode{MouseTrackingMode::eNONE};
         guint m_mouse_pressed_buttons;      /* bits 0..14 resp. for buttons 1..15 */
