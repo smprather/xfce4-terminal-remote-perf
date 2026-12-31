@@ -618,6 +618,9 @@ terminal_screen_draw (GtkWidget *widget,
     cairo_rectangle_list_destroy (rects);
   }
 
+  if (clip.width <= 0 || clip.height <= 0)
+    return FALSE;
+
   if (screen->loader == NULL)
     screen->loader = terminal_image_loader_get ();
   image = terminal_image_loader_load (screen->loader, width, height);
