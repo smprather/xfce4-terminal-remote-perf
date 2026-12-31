@@ -79,6 +79,22 @@ not a smaller invalidation rectangle.
 | xfce-vte084 | shell-echo | 40 | 40 | 0 | - |
 | xfce-vte084 | nvim-type | 40 | 40 | 0 | - |
 
+## Frame cap
+
+The bulk-output cap (30 fps, keystrokes exempt for 50 ms) was measured against the same
+candidate with `VTE_MAX_FPS=0`:
+
+| tmux-5pane-load | 30 fps (default) | uncapped |
+|---|---:|---:|
+| latency, median | 12.1 ms | 12.0 ms |
+| terminal CPU | **0.434 s** | 0.556 s |
+| X server CPU | **0.904 s** | 1.56 s |
+| VNC bytes | **10.28 MB** | 18.04 MB |
+
+`bulk-ascii` throughput is unchanged (68.5 against 69.1 MB/s), as are shell-echo and
+tmux-5pane-type latency. `--check-echo` passes with the cap on. `VTE_MAX_FPS=0` disables
+it for a local display.
+
 ## Synchronized output
 
 DEC mode 2026 (BSU/ESU) and the DCS `XDGSYNC` form are implemented. Invalidations are

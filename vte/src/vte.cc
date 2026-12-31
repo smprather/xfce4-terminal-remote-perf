@@ -5389,6 +5389,7 @@ Terminal::widget_key_press(vte::platform::KeyEvent const& event)
 		/* Store a copy of the key. */
                 keyval = event.keyval();
                 m_modifiers = event.modifiers();
+                m_last_keypress_monotonic = g_get_monotonic_time();
 
                 // FIXMEchpe?
 		if (m_cursor_blink_timer) {
@@ -8431,6 +8432,12 @@ Terminal::Terminal(vte::platform::Widget* w,
         gtk_widget_get_allocation(m_widget, &allocation);
         set_allocated_rect(allocation);
 
+        if (auto const fps = g_getenv("VTE_MAX_FPS")) {
+                auto const value = atoi(fps);
+                if (value >= 0)
+                        m_max_fps = value;
+        }
+
 	/* NOTE! We allocated zeroed memory, just fill in non-zero stuff. */
 
         // FIXMEegmont make this store row indices only, maybe convert to a bitmap
@@ -11266,6 +11273,17 @@ try
         that->m_is_processing = true;
         auto is_active = that->process();
         that->m_is_processing = false;
+
+        auto const now = g_get_monotonic_time();
+        if (that->m_max_fps > 0 && is_active &&
+            now - that->m_last_keypress_monotonic > 50 * 1000 &&
+            now - that->m_last_flush_time < G_USEC_PER_SEC / that->m_max_fps) {
+                /* Sustained output: keep parsing, but do not paint every
+                 * scheduler tick.  A keystroke within 50 ms bypasses this. */
+                that->emit_adjustment_changed();
+                return;
+        }
+        that->m_last_flush_time = now;
 
         that->invalidate_dirty_rects_and_process_updates();
         that->emit_adjustment_changed();

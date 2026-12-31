@@ -29,7 +29,10 @@ row-level damage: quiet shell-echo latency is 0.40 ms and tmux-5pane typing is 1
 [`docs/superpowers/plans/2026-12-31-plan-3-damage-minimisation.md`](docs/superpowers/plans/2026-12-31-plan-3-damage-minimisation.md)
 and [`results/summary/2026-12-31-plan-3-damage.md`](results/summary/2026-12-31-plan-3-damage.md).
 The remaining gaps are scrolling output and full-screen nvim, which need the private
-back-pixmap/copy design (§7.5b), not a smaller invalidation rectangle.
+back-pixmap/copy design (§7.5b), not a smaller invalidation rectangle. The bulk-output
+frame cap (§7.5d) cuts `tmux-5pane-load` terminal CPU, X server CPU and VNC bytes roughly
+in half with no latency or throughput cost; `VTE_MAX_FPS=0` disables it. Synchronized
+output (mode 2026 / `XDGSYNC`) is implemented for applications that request it.
 
 Plan in brief:
 

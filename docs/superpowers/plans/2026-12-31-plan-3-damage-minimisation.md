@@ -40,6 +40,11 @@ row. Upstream 0.84.2 has the swapped values; this tree is the first place they a
    accumulate instead of being published; ESU publishes them once. A 200 ms safety timer
    publishes the accumulated damage if the application never sends ESU. The mode is off
    by default and only affects applications that request it.
+5. **Bulk-output frame cap** (spec §7.5d): paint at most 30 frames a second while pty
+   input is still queued. A keystroke in the last 50 ms bypasses the cap. `VTE_MAX_FPS`
+   overrides the rate; `VTE_MAX_FPS=0` turns the cap off. On `tmux-5pane-load` this
+   halves terminal CPU, X server CPU and VNC bytes with no latency change; on
+   `bulk-ascii` it changes neither throughput nor time to finish.
 
 ## What was tried and rejected
 
