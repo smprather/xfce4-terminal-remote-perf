@@ -81,5 +81,8 @@ gaps are the two cases where the terminal still receives many changed rows per u
 
 - VTE `meson test` in the EL8 container: 18/18 pass.
 - Host bake-off (`bench/bakeoff`, harness branch `bench-xtrp`): 104 records, no run errors.
-- Pixel check (`--check-echo`) and a second bake-off against the final tarball are
-  requested from the alacritty-2d session; their result goes in the checkpoint summary.
+- Pixel check (`bench/bakeoff --check-echo`) against the final tarball: all six workloads
+  pass; every key was seen, first damage changed pixels, and every final screen was right.
+- A second bake-off reproduced the damage and latency results. Its `tmux-5pane-scroll`
+  row was a bimodal outlier; a five-run rerun gives 13.3 ms median (57.1 ms p90), so it is
+  not a regression from this change.

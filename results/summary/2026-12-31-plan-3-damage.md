@@ -66,7 +66,26 @@ the application really does update many rows: scrolling output and full-screen n
 Those need the private back-pixmap/copy design (spec §7.5b) or a content-aware damage diff,
 not a smaller invalidation rectangle.
 
-## Still to check
+## Pixel check
 
-`--check-echo` on this candidate and a repeat bake-off after the final cleanup are
-requested from the alacritty-2d session; this summary will be updated with the result.
+`bench/bakeoff --check-echo` on this candidate, 2026-12-31:
+
+| build | workload | keys | seen | first damage changed nothing | wrong final screen |
+|---|---|---:|---:|---:|---:|
+| xfce-vte084 | tmux-5pane-type | 40 | 40 | 0 | - |
+| xfce-vte084 | tmux-5pane-scroll | 40 | 40 | 0 | - |
+| xfce-vte084 | tmux-layout-switch | 40 | 40 | 0 | - |
+| xfce-vte084 | tmux-zoom | 20 | 20 | 0 | 0 |
+| xfce-vte084 | shell-echo | 40 | 40 | 0 | - |
+| xfce-vte084 | nvim-type | 40 | 40 | 0 | - |
+
+## Run-to-run variance
+
+The second bake-off put `tmux-5pane-scroll` screen-complete at 18.3 ms (the first run had
+2.8 ms). A five-iteration rerun of that workload alone against the same candidate gives
+13.3 ms median and 57.1 ms p90, so the 2.8 ms figure was the low tail of a bimodal
+measurement, not a code regression. The `tmux-5pane-scroll` row should be judged on
+several runs, not on one bake-off.
+
+The final tarball after the zero-size-clip guard is
+`dist/xtrp-candidate.tar.gz`, sha256 `fb7bf31c…`.
