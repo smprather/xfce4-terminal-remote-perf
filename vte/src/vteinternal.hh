@@ -992,6 +992,10 @@ public:
         void invalidate_row(vte::grid::row_t row);
         void invalidate_rows(vte::grid::row_t row_start,
                              vte::grid::row_t row_end /* inclusive */);
+        void invalidate_cells(vte::grid::row_t row_start,
+                              vte::grid::row_t row_end /* inclusive */,
+                              vte::grid::column_t col_start,
+                              vte::grid::column_t col_end /* inclusive */);
         void invalidate_row_and_context(vte::grid::row_t row);
         void invalidate_rows_and_context(vte::grid::row_t row_start,
                                          vte::grid::row_t row_end /* inclusive */);

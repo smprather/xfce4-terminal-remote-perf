@@ -577,6 +577,7 @@ terminal_screen_draw (GtkWidget *widget,
   TerminalScreen     *screen = TERMINAL_SCREEN (user_data);
   TerminalBackground  background_mode;
   GdkPixbuf          *image;
+  cairo_rectangle_int_t clip;
   gint                width, height;
   cairo_surface_t    *surface;
   cairo_t            *ctx;
@@ -591,6 +592,31 @@ terminal_screen_draw (GtkWidget *widget,
 
   width = gtk_widget_get_allocated_width (screen->terminal);
   height = gtk_widget_get_allocated_height (screen->terminal);
+
+  /* Draw only the damaged area.  Without this the VTE widget is asked to
+   * repaint every cell on every expose, even when a few cells changed. */
+  {
+    cairo_rectangle_list_t *rects = cairo_copy_clip_rectangle_list (cr);
+    if (rects->status == CAIRO_STATUS_SUCCESS && rects->num_rectangles > 0)
+      {
+        gint i;
+        gint x0 = G_MAXINT, y0 = G_MAXINT, x1 = G_MININT, y1 = G_MININT;
+        for (i = 0; i < rects->num_rectangles; i++)
+          {
+            const cairo_rectangle_t *r = &rects->rectangles[i];
+            x0 = MIN (x0, (gint) r->x);
+            y0 = MIN (y0, (gint) r->y);
+            x1 = MAX (x1, (gint) (r->x + r->width));
+            y1 = MAX (y1, (gint) (r->y + r->height));
+          }
+        clip = (cairo_rectangle_int_t) { x0, y0, MAX (0, x1 - x0), MAX (0, y1 - y0) };
+      }
+    else
+      {
+        clip = (cairo_rectangle_int_t) { 0, 0, width, height };
+      }
+    cairo_rectangle_list_destroy (rects);
+  }
 
   if (screen->loader == NULL)
     screen->loader = terminal_image_loader_get ();
@@ -610,11 +636,12 @@ terminal_screen_draw (GtkWidget *widget,
   cairo_paint (cr);
   g_object_unref (G_OBJECT (image));
 
-  /* draw vte terminal */
-  surface = cairo_image_surface_create (CAIRO_FORMAT_ARGB32, width, height);
+  /* draw vte terminal into the damaged rectangle only */
+  surface = cairo_image_surface_create (CAIRO_FORMAT_ARGB32, clip.width, clip.height);
   ctx = cairo_create (surface);
+  cairo_translate (ctx, -clip.x, -clip.y);
   gtk_widget_draw (screen->terminal, ctx);
-  cairo_set_source_surface (cr, surface, 0, 0);
+  cairo_set_source_surface (cr, surface, clip.x, clip.y);
   cairo_set_operator (cr, CAIRO_OPERATOR_OVER);
   cairo_paint (cr);
   cairo_destroy (ctx);

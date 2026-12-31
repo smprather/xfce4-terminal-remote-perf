@@ -18,6 +18,19 @@ while another tmux pane prints output takes 54-71 ms, and bulk output runs at 11
 scroll-by-copy. The design is
 [`docs/superpowers/specs/2026-11-25-remote-display-performance-design.md`](docs/superpowers/specs/2026-11-25-remote-display-performance-design.md).
 
+Plan 2 (VTE 0.84.2 back-ported to EL8) is implemented. Its candidate removes the 25 ms
+key-to-paint delay and raises bulk throughput 1.7-4.7x; the numbers are in
+[`results/summary/2026-11-30-plan-2-vte-084.md`](results/summary/2026-11-30-plan-2-vte-084.md).
+
+Plan 3 has started with the damage fix. VTE 0.84.2 had two swapped sentinels in
+`ProcessingContext`, so every text update invalidated the whole widget. The fix restores
+row-level damage: quiet shell-echo latency is 0.40 ms and tmux-5pane typing is 1.05 ms in the
+2026-12-30 bake-off against alacritty-2d, with shell damage down from 63.4M to 2.41M px. See
+[`docs/superpowers/plans/2026-12-31-plan-3-damage-minimisation.md`](docs/superpowers/plans/2026-12-31-plan-3-damage-minimisation.md)
+and [`results/summary/2026-12-31-plan-3-damage.md`](results/summary/2026-12-31-plan-3-damage.md).
+The remaining gaps are scrolling output and full-screen nvim, which need the private
+back-pixmap/copy design (§7.5b), not a smaller invalidation rectangle.
+
 Plan in brief:
 
 1. A measurement harness (latency, throughput, VNC bytes, X11 protocol bytes, damage, CPU)

@@ -136,8 +136,11 @@ static vte::Freeable<cairo_region_t> vte_cairo_get_clip_region(cairo_t* cr);
 
 class Terminal::ProcessingContext {
 public:
-        vte::grid::row_t m_bbox_top{-G_MAXINT};
-        vte::grid::row_t m_bbox_bottom{G_MAXINT};
+        /* Sentinel values for an empty span: top starts above every row,
+         * bottom below every row.  (0.84.2 had these swapped, which made
+         * every post_GRAPHIC() invalidate the whole terminal.) */
+        vte::grid::row_t m_bbox_top{G_MAXINT};
+        vte::grid::row_t m_bbox_bottom{-G_MAXINT};
         bool m_modified{false};
         bool m_bottom{false};
         bool m_invalidated_text{false};
@@ -403,6 +406,66 @@ Terminal::invalidate_rows(vte::grid::row_t row_start,
 #endif
 	}
 
+#elif VTE_GTK == 4
+        invalidate_all();
+#endif
+}
+
+/* Invalidate the requested cells.  Like invalidate_rows(), but restricted to a
+ * column range, so a cursor move or a single-cell text change does not repaint
+ * the whole row.  Only use this when the caller knows the surrounding cells do
+ * not affect the changed cells (no BiDi reordering, shaping, selection, or
+ * hyperlink underlines crossing the boundary).
+ *
+ * Note that col_end is inclusive too.
+ */
+void
+Terminal::invalidate_cells(vte::grid::row_t row_start,
+                           vte::grid::row_t row_end /* inclusive */,
+                           vte::grid::column_t col_start,
+                           vte::grid::column_t col_end /* inclusive */)
+{
+#if VTE_GTK == 3
+	if (G_UNLIKELY (!widget_realized()))
+                return;
+
+        if (m_invalidated_all)
+		return;
+
+        if (G_UNLIKELY (row_end < row_start) || col_end < col_start)
+                return;
+
+        /* Scrolled back, visible parts didn't change. */
+        if (row_start > last_displayed_row())
+                return;
+
+        col_start = CLAMP(col_start, vte::grid::column_t{0}, m_column_count - 1);
+        col_end = CLAMP(col_end, vte::grid::column_t{0}, m_column_count - 1);
+
+        cairo_rectangle_int_t rect;
+        /* Include the one-pixel border/overlap area, as invalidate_rows() does. */
+        rect.x = col_start * m_cell_width - 1;
+        int xend = (col_end + 1) * m_cell_width + 1;
+        rect.width = xend - rect.x;
+
+        /* Always add at least VTE_LINE_WIDTH pixels so the outline block cursor fits. */
+        rect.y = row_to_pixel(row_start) - std::max(cell_overflow_top(), VTE_LINE_WIDTH);
+        int yend = row_to_pixel(row_end + 1) + std::max(cell_overflow_bottom(), VTE_LINE_WIDTH);
+        rect.height = yend - rect.y;
+
+	if (is_processing()) {
+                g_array_append_val(m_update_rects, rect);
+		/* Wait a bit before doing any invalidation, just in
+		 * case updates are coming in really soon. */
+		add_process_timeout(this);
+	} else {
+                auto allocation = get_allocated_rect();
+                rect.x += allocation.x + m_border.left;
+                rect.y += allocation.y + m_border.top;
+                cairo_region_t *region = cairo_region_create_rectangle(&rect);
+		gtk_widget_queue_draw_region(m_widget, region);
+                cairo_region_destroy(region);
+	}
 #elif VTE_GTK == 4
         invalidate_all();
 #endif
@@ -761,11 +824,18 @@ Terminal::invalidate_cursor_once(bool periodic)
         // See https://gitlab.gnome.org/GNOME/vte/-/issues/2873 .
         if (m_modes_private.DEC_TEXT_CURSOR() || m_im_preedit_active) {
                 auto row = m_screen->cursor.row;
+                auto col = m_screen->cursor.col;
+                auto last_col = col;
+                if (m_im_preedit_active) {
+                        /* The preedit string is drawn from the cursor cell onwards. */
+                        last_col = std::min(m_column_count - 1,
+                                            col + std::max<long>(1, get_preedit_width(false)));
+                }
 
 		_vte_debug_print(vte::debug::category::UPDATES,
                                  "Invalidating cursor in row {}",
                                  row);
-                invalidate_row(row);
+                invalidate_cells(row, row, col, last_col);
 	}
 }
 
@@ -4081,14 +4151,20 @@ Terminal::process_incoming()
             (context.m_saved_cursor.row != m_screen->cursor.row)) {
                 /* invalidate the old and new cursor positions */
                 if (context.m_saved_cursor_visible)
-                        invalidate_row(context.m_saved_cursor.row);
+                        invalidate_cells(context.m_saved_cursor.row,
+                                         context.m_saved_cursor.row,
+                                         context.m_saved_cursor.col,
+                                         context.m_saved_cursor.col);
                 invalidate_cursor_once();
                 check_cursor_blink();
                 /* Signal that the cursor moved. */
                 queue_cursor_moved();
         } else if ((context.m_saved_cursor_visible != m_modes_private.DEC_TEXT_CURSOR()) ||
                    (context.m_saved_cursor_style != m_cursor_style)) {
-                invalidate_row(context.m_saved_cursor.row);
+                invalidate_cells(context.m_saved_cursor.row,
+                                 context.m_saved_cursor.row,
+                                 context.m_saved_cursor.col,
+                                 context.m_saved_cursor.col);
                 check_cursor_blink();
         }
 
@@ -11164,6 +11240,9 @@ Terminal::invalidate_dirty_rects_and_process_updates()
         cairo_region_translate(region,
                                allocation.x + m_border.left,
                                allocation.y + m_border.top);
+
+        cairo_rectangle_int_t extents;
+        cairo_region_get_extents(region, &extents);
 
 	/* and perform the merge with the window visible area */
         gtk_widget_queue_draw_region(m_widget, region);
