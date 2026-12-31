@@ -63,6 +63,14 @@ row. Upstream 0.84.2 has the swapped values; this tree is the first place they a
   the first visible row and the status line), and the benchmark did not improve.
 - **`VTE_MAX_PROCESS_TIME` 100 ms -> 10 ms** to let input through sooner. It made latency
   no better and cut bulk throughput roughly in half, so it was reverted.
+- **7.5b as a small spike** was not viable. GTK 3.22 does not allow a widget whose
+  class is windowless to become windowed through `gtk_widget_set_has_window()`; its
+  `gtk_widget_real_realize` asserts the class flag. Owning a back pixmap therefore
+  means reimplementing `vte_terminal_realize` (window creation, input window, event
+  masks, IM client window, style border, size allocation) instead of changing one
+  flag. That is a separate project, not a patch to this tree. Until it is done,
+  `tmux-5pane-load` keeps the `invalidate_all()` on every scroll and the 11.5 ms
+  (against 1.38 ms) latency under load.
 - **Rewrap-off for zoom** (`m_rewrap_on_resize = false`) did not move the zoom/unzoom
   rows: 24.7/34.4 ms against 24.8/34.3 ms before. Reverted.
 
